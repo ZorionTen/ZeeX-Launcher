@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';">
+  <title>ZeeX — VI Launcher</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="frame" id="frame">
+    <header class="titlebar">
+      <div class="titlebar-drag" id="titlebarDrag">
+        <span class="title-spark"></span>
+        <span class="title-text">ZeeX — VI Launcher</span>
+      </div>
+      <div class="window-controls">
+        <button type="button" class="window-button" id="minimizeButton" aria-label="Minimise" title="Minimise">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6.5h6" /></svg>
+        </button>
+        <button type="button" class="window-button window-close" id="closeButton" aria-label="Close" title="Close">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 3.2l5.6 5.6M8.8 3.2L3.2 8.8" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="monogram" aria-hidden="true">ZX</div>
+          <div class="brand-text">
+            <div class="brand-name">ZeeX</div>
+            <div class="brand-sub">VI Launcher</div>
+          </div>
+        </div>
+        <nav class="nav" id="nav" aria-label="Pages"></nav>
+      </aside>
+
+      <main class="main">
+        <div class="page-header">
+          <div class="page-heading">
+            <h1 id="pageTitle">General</h1>
+            <p id="pageSubtitle"></p>
+          </div>
+          <div class="folder">
+            <span class="folder-label">Game folder</span>
+            <span class="folder-path" id="folderPath">Not chosen yet</span>
+            <button type="button" class="ghost-button" id="chooseFolder">Choose…</button>
+          </div>
+        </div>
+
+        <div class="content" id="content"></div>
+
+        <footer class="actionbar">
+          <div class="statusline">
+            <span class="status-dot" id="statusDot"></span>
+            <span class="dirty-text" id="dirtyText" hidden>Unsaved changes</span>
+            <span class="status-text" id="statusText">Ready.</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn outline" id="saveButton">Save</button>
+            <button type="button" class="btn primary" id="playButton">Save and play</button>
+          </div>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-layer" id="modalLayer" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Save your changes?</h2>
+      <p class="modal-body">The settings file has changes that are not saved yet.</p>
+      <p class="modal-error" id="modalError" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn compact outline" id="modalCancel">Cancel</button>
+        <button type="button" class="btn compact ghost" id="modalDiscard">Discard</button>
+        <button type="button" class="btn compact primary" id="modalSave">Save and close</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

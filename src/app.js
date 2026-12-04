@@ -1,0 +1,672 @@
+'use strict';
+
+// Renderer: builds every page from layout.json, keeps the chosen values locally, and
+// asks the main process to read/write the settings file. No framework, no bundler.
+
+const api = window.zeex;
+const KEEP_PREFIX = '\u0001';
+
+const icons = {
+  general:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h5M10.5 4h3M2.5 8h3M8.5 8h5M2.5 12h6.5M12 12h1.5"/><circle cx="9" cy="4" r="1.6"/><circle cx="7" cy="8" r="1.6"/><circle cx="10.5" cy="12" r="1.6"/></svg>',
+  advanced:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.2a3.4 3.4 0 0 0-3.9 4.6l-4.2 4.2a1.3 1.3 0 0 0 0 1.9l.6.6a1.3 1.3 0 0 0 1.9 0l4.2-4.2a3.4 3.4 0 0 0 4.6-3.9l-2 2-1.7-.3-.3-1.7z"/></svg>',
+  launcher:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.9M8 12.5v1.9M1.6 8h1.9M12.5 8h1.9M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"/></svg>',
+};
+
+const el = {
+  frame: document.getElementById('frame'),
+  titlebarDrag: document.getElementById('titlebarDrag'),
+  minimize: document.getElementById('minimizeButton'),
+  close: document.getElementById('closeButton'),
+  nav: document.getElementById('nav'),
+  title: document.getElementById('pageTitle'),
+  subtitle: document.getElementById('pageSubtitle'),
+  folderPath: document.getElementById('folderPath'),
+  chooseFolder: document.getElementById('chooseFolder'),
+  content: document.getElementById('content'),
+  statusDot: document.getElementById('statusDot'),
+  statusText: document.getElementById('statusText'),
+  dirtyText: document.getElementById('dirtyText'),
+  save: document.getElementById('saveButton'),
+  play: document.getElementById('playButton'),
+  modal: document.getElementById('modalLayer'),
+  modalError: document.getElementById('modalError'),
+  modalCancel: document.getElementById('modalCancel'),
+  modalDiscard: document.getElementById('modalDiscard'),
+  modalSave: document.getElementById('modalSave'),
+};
+
+let state = null;
+let values = {};
+let pageIndex = 0;
+let commandInput = null;
+
+const isKeep = (token) => typeof token === 'string' && token.startsWith(KEEP_PREFIX);
+const keepValue = (token) => (isKeep(token) ? token.slice(KEEP_PREFIX.length) : token);
+
+function baseName(token) {
+  const parts = String(token || '').split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
+function rowRows() {
+  const all = [];
+  for (const page of state.pages) {
+    for (const section of page.sections || []) {
+      for (const row of section.rows || []) all.push(row);
+    }
+  }
+  return all;
+}
+
+// The console control writes a game setting like a row does, so it counts for the dirty
+// indicator too. The main process carries the same row.
+function consoleRow(page) {
+  const control = page && page.console;
+  if (!control) return null;
+  return {
+    key: control.key,
+    label: control.title,
+    note: '',
+    default: control.default,
+    emptyIs: null,
+    kind: null,
+    when: null,
+    variants: [],
+    choices: (control.options || []).map((option) => ({
+      value: option.value,
+      text: option.label,
+      set: {},
+    })),
+    setKeys: [],
+  };
+}
+
+function trackedRows() {
+  const all = rowRows();
+  for (const page of state.pages) {
+    const consoleRowForPage = consoleRow(page);
+    if (consoleRowForPage) all.push(consoleRowForPage);
+  }
+  return all;
+}
+
+// `subtitles` is keyed by the console value; `subtitle` is the fallback.
+function pageSubtitle(page) {
+  const control = page.console;
+  const map = page.subtitles;
+  if (control && map && typeof map === 'object') {
+    const chosen = map[values[control.key]];
+    if (typeof chosen === 'string' && chosen) return chosen;
+  }
+  return page.subtitle || '';
+}
+
+// The note a row shows right now: the first variant whose condition holds, else its note.
+function conditionHolds(when) {
+  if (!when || !when.key) return true;
+  const current = values[when.key];
+  if (Array.isArray(when.in)) return when.in.includes(current);
+  if (when.equals != null) return when.equals === current;
+  return true;
+}
+
+function rowNote(row) {
+  for (const variant of row.variants || []) {
+    if (conditionHolds(variant.when)) return variant.note;
+  }
+  return row.note || '';
+}
+
+function shownLabel(row, token) {
+  const choice = row.choices.find((item) => item.value === token);
+  if (choice) return choice.text;
+  let what = isKeep(token) ? keepValue(token) : token;
+  if (row.kind === 'streams' || row.kind === 'dump') what = baseName(what);
+  if (!what) what = '(empty)';
+  return `keep what F1 saved: ${what}`;
+}
+
+// A row with a `when` is shown only while its condition holds for the current values.
+// The same test runs in the main process before anything is written.
+function isRowVisible(row) {
+  const when = row.when;
+  if (!when || !when.key) return true;
+  const current = values[when.key];
+  if (Array.isArray(when.in)) return when.in.includes(current);
+  if (when.equals != null) return when.equals === current;
+  return true;
+}
+
+function visibleKeys() {
+  const keys = new Set();
+  for (const row of rowRows()) if (isRowVisible(row)) keys.add(row.key);
+  return keys;
+}
+
+function updateDirty() {
+  const changed = trackedRows().some((row) =>
+    isRowVisible(row) && values[row.key] !== state.baseline[row.key]);
+  el.dirtyText.hidden = !changed;
+}
+
+function setStatus(status) {
+  if (!status) return;
+  el.statusText.textContent = status.text || '';
+  el.statusDot.classList.toggle('error', !!status.error);
+}
+
+function updateFolder() {
+  const full = state.gameDir || '';
+  let shown = 'Not chosen yet';
+  if (full) {
+    const leaf = full.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || full;
+    shown = leaf.length <= 34 ? leaf : `…${leaf.slice(-33)}`;
+  }
+  el.folderPath.textContent = shown;
+  el.folderPath.title = full || 'ZX.exe was not found in a known folder';
+}
+
+function updatePlay() {
+  el.play.disabled = !!state.running;
+}
+
+// ---------------------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------------------
+function renderNav() {
+  el.nav.textContent = '';
+  state.pages.forEach((page, index) => {
+    if (page.launcher) {
+      const spacer = document.createElement('div');
+      spacer.className = 'nav-spacer';
+      el.nav.appendChild(spacer);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-item';
+    button.dataset.index = String(index);
+    button.innerHTML = page.launcher ? icons.launcher : index === 0 ? icons.general : icons.advanced;
+    const label = document.createElement('span');
+    label.textContent = page.title;
+    button.appendChild(label);
+    button.addEventListener('click', () => showPage(index));
+    el.nav.appendChild(button);
+  });
+  if (!state.pages.some((page) => page.launcher)) {
+    const spacer = document.createElement('div');
+    spacer.className = 'nav-spacer';
+    el.nav.appendChild(spacer);
+    const launcher = document.createElement('button');
+    launcher.type = 'button';
+    launcher.className = 'nav-item';
+    launcher.dataset.index = String(state.pages.length);
+    launcher.innerHTML = icons.launcher;
+    const fallbackLabel = document.createElement('span');
+    fallbackLabel.textContent = 'Launcher';
+    launcher.appendChild(fallbackLabel);
+    el.nav.appendChild(launcher);
+  }
+}
+
+function markActive() {
+  for (const button of el.nav.querySelectorAll('.nav-item')) {
+    button.classList.toggle('active', Number(button.dataset.index) === pageIndex);
+  }
+}
+
+function showPage(index) {
+  const page = state.pages[index];
+  if (!page) return;
+  pageIndex = index;
+  markActive();
+  el.title.textContent = page.title;
+  renderPage();
+  el.content.scrollTop = 0;
+  updateDirty();
+}
+
+// Rebuilds the current page in place: a change to a controlling row shows or hides rows
+// without a save, keeps the scroll where the user left it, and swaps the subtitle.
+function renderPage() {
+  const page = state.pages[pageIndex];
+  if (!page) return;
+  const top = el.content.scrollTop;
+  el.subtitle.textContent = pageSubtitle(page);
+  el.content.textContent = '';
+  const banner = layoutBanner();
+  if (banner) el.content.appendChild(banner);
+  if (page.launcher) renderLauncherPage();
+  else {
+    if (page.console) el.content.appendChild(consoleBlock(page));
+    renderSettingsPage(page);
+  }
+  el.content.scrollTop = top;
+}
+
+function layoutBanner() {
+  if (!state.layoutError && (!state.layoutNotes || state.layoutNotes.length === 0)) return null;
+  const banner = document.createElement('div');
+  banner.className = 'banner';
+  const title = document.createElement('div');
+  title.className = 'banner-title';
+  title.textContent = state.layoutError || 'layout.json: some rows were dropped';
+  banner.appendChild(title);
+  const notes = state.layoutNotes || [];
+  if (notes.length > 0) {
+    const list = document.createElement('ul');
+    for (const note of notes) {
+      const item = document.createElement('li');
+      item.textContent = note;
+      list.appendChild(item);
+    }
+    banner.appendChild(list);
+  }
+  return banner;
+}
+
+// ---------------------------------------------------------------------------------------
+// Settings pages
+// ---------------------------------------------------------------------------------------
+function card(title, hint) {
+  const section = document.createElement('section');
+  section.className = 'card';
+  const heading = document.createElement('h2');
+  heading.className = 'card-title';
+  heading.textContent = title;
+  section.appendChild(heading);
+  const accent = document.createElement('div');
+  accent.className = 'card-accent';
+  section.appendChild(accent);
+  if (hint) {
+    const note = document.createElement('p');
+    note.className = 'card-hint';
+    note.textContent = hint;
+    section.appendChild(note);
+  }
+  const rowsBox = document.createElement('div');
+  rowsBox.className = 'card-rows';
+  section.appendChild(rowsBox);
+  return { section, rowsBox };
+}
+
+function rowText(row) {
+  const text = document.createElement('div');
+  text.className = 'row-text';
+  const label = document.createElement('div');
+  label.className = 'row-label';
+  label.textContent = row.label;
+  text.appendChild(label);
+  const noteLine = rowNote(row);
+  if (noteLine) {
+    const note = document.createElement('div');
+    note.className = 'row-note';
+    note.textContent = noteLine;
+    text.appendChild(note);
+  }
+  return text;
+}
+
+function buildSelect(row) {
+  const wrap = document.createElement('div');
+  wrap.className = 'select-wrap';
+  const select = document.createElement('select');
+  select.className = 'select';
+  select.setAttribute('aria-label', row.label);
+  const current = values[row.key];
+  const known = row.choices.some((choice) => choice.value === current);
+  for (const choice of row.choices) {
+    const option = document.createElement('option');
+    option.value = choice.value;
+    option.textContent = choice.text;
+    select.appendChild(option);
+  }
+  if (!known) {
+    const option = document.createElement('option');
+    option.value = current;
+    option.textContent = shownLabel(row, current);
+    select.appendChild(option);
+  }
+  select.value = current;
+  select.addEventListener('change', () => applyChange(row, select.value));
+  wrap.appendChild(select);
+  return wrap;
+}
+
+// A choice can write other keys too (the console profile's resolution, for one). The rows
+// that own those keys follow along, so the panel never shows two answers for one line.
+function applyChange(row, value) {
+  const before = visibleKeys();
+  values[row.key] = value;
+  api.setValue(row.key, value);
+  const choice = row.choices.find((item) => item.value === value);
+  let followed = false;
+  for (const [key, token] of Object.entries((choice && choice.set) || {})) {
+    if (key === row.key) continue;
+    const sibling = rowRows().find((item) => item.key === key && isRowVisible(item));
+    if (!sibling) continue;
+    values[key] = token;
+    api.setValue(key, token);
+    followed = true;
+  }
+  // A row that just came into view shows what the file holds, not an earlier edit of it.
+  let appeared = false;
+  for (const key of visibleKeys()) {
+    if (before.has(key)) continue;
+    values[key] = state.initial[key];
+    api.setValue(key, state.initial[key]);
+    appeared = true;
+  }
+  updateDirty();
+  const rerender = followed || appeared ||
+    rowRows().some((item) => item.when && item.when.key === row.key);
+  if (rerender) renderPage();
+  return rerender;
+}
+
+function normalRow(row) {
+  const element = document.createElement('div');
+  element.className = 'row';
+  element.appendChild(rowText(row));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  control.appendChild(buildSelect(row));
+  element.appendChild(control);
+  return element;
+}
+
+// The console control sits above the cards on its page: a section-title line and one large
+// card per profile. Choosing one changes the rows and the note below immediately, and Save
+// writes it like any other game setting.
+function consoleBlock(page) {
+  const control = page.console;
+  const row = consoleRow(page);
+  const block = document.createElement('section');
+  block.className = 'console-block';
+  const heading = document.createElement('div');
+  heading.className = 'console-title';
+  heading.textContent = control.title || 'CONSOLE MODE';
+  block.appendChild(heading);
+  const grid = document.createElement('div');
+  grid.className = 'console-grid';
+  grid.setAttribute('role', 'radiogroup');
+  grid.setAttribute('aria-label', control.title || 'Console mode');
+  for (const option of control.options) {
+    const selected = values[control.key] === option.value;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = selected ? 'console-card selected' : 'console-card';
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', selected ? 'true' : 'false');
+    card.dataset.value = option.value;
+    const name = document.createElement('span');
+    name.className = 'console-name';
+    name.textContent = option.label;
+    card.appendChild(name);
+    if (option.detail) {
+      const detail = document.createElement('span');
+      detail.className = 'console-detail';
+      detail.textContent = option.detail;
+      card.appendChild(detail);
+    }
+    card.addEventListener('click', () => {
+      if (values[control.key] === option.value) return;
+      if (!applyChange(row, option.value)) renderPage();
+    });
+    grid.appendChild(card);
+  }
+  block.appendChild(grid);
+  return block;
+}
+
+function renderSettingsPage(page) {
+  for (const section of page.sections || []) {
+    const built = card(section.title, section.hint);
+    for (const row of section.rows || []) {
+      if (!isRowVisible(row)) continue;
+      built.rowsBox.appendChild(normalRow(row));
+    }
+    el.content.appendChild(built.section);
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Launcher page
+// ---------------------------------------------------------------------------------------
+function switchControl(checked, onChange, label) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'switch';
+  wrapper.setAttribute('aria-label', label);
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.role = 'switch';
+  input.checked = !!checked;
+  const track = document.createElement('span');
+  track.className = 'track';
+  input.addEventListener('change', () => onChange(input));
+  wrapper.appendChild(input);
+  wrapper.appendChild(track);
+  return { wrapper, input };
+}
+
+function toggleRow(row, checked, onChange) {
+  const element = document.createElement('div');
+  element.className = 'row';
+  element.appendChild(rowText(row));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  control.appendChild(switchControl(checked, onChange, row.label).wrapper);
+  element.appendChild(control);
+  return element;
+}
+
+function renderLauncherPage() {
+  const built = card('STARTUP');
+  built.rowsBox.appendChild(toggleRow(
+    {
+      label: 'Auto update',
+      note: 'On each start, check GitHub for a newer ZX.exe and download it; it installs on the next play.',
+    },
+    state.launcher.autoUpdate,
+    async (input) => {
+      el.statusText.textContent = 'Saving launcher setting…';
+      const result = await api.setAutoUpdate(input.checked);
+      if (!result || !result.ok) input.checked = !input.checked;
+    },
+  ));
+
+  const commandRow = document.createElement('div');
+  commandRow.className = 'row stack';
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  top.appendChild(rowText({
+    label: 'Custom launch command',
+    note: 'Run this instead of ZX.exe: a .cmd/.ps1/.exe path or a command line. Runs in the game folder.',
+  }));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'command-input';
+  input.spellcheck = false;
+  input.placeholder = 'e.g. start.bat --windowed';
+  input.value = state.launcher.customCommand.command || '';
+  input.disabled = !state.launcher.customCommand.enabled;
+  const switchBox = switchControl(state.launcher.customCommand.enabled, (box) => {
+    input.disabled = !box.checked;
+    api.setCustomCommand({ enabled: box.checked, command: input.value });
+  }, 'Custom launch command');
+  control.appendChild(switchBox.wrapper);
+  top.appendChild(control);
+  commandRow.appendChild(top);
+  commandRow.appendChild(input);
+
+  const writeCommand = () => api.setCustomCommand({ enabled: !input.disabled, command: input.value });
+  input.addEventListener('input', writeCommand);
+  input.addEventListener('change', writeCommand);
+  input.addEventListener('blur', writeCommand);
+  commandInput = input;
+  built.rowsBox.appendChild(commandRow);
+  el.content.appendChild(built.section);
+
+  const links = document.createElement('div');
+  links.className = 'link-row';
+  const folderLink = document.createElement('button');
+  folderLink.type = 'button';
+  folderLink.className = 'link-button';
+  folderLink.textContent = 'Open game folder';
+  folderLink.addEventListener('click', () => api.openGameFolder());
+  const dot = document.createElement('span');
+  dot.className = 'link-dot';
+  dot.textContent = '·';
+  const logsLink = document.createElement('button');
+  logsLink.type = 'button';
+  logsLink.className = 'link-button';
+  logsLink.textContent = 'Open logs';
+  logsLink.addEventListener('click', () => api.openLogs());
+  links.appendChild(folderLink);
+  links.appendChild(dot);
+  links.appendChild(logsLink);
+  el.content.appendChild(links);
+}
+
+// ---------------------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------------------
+async function saveSettings(showMessage = true) {
+  const result = await api.save();
+  if (result && result.ok) {
+    setStatus({ text: showMessage ? result.message || 'Saved.' : state.status.text, error: false });
+    updateDirty();
+  } else {
+    setStatus({ text: (result && result.error) || 'Could not save.', error: true });
+  }
+  return result;
+}
+
+async function saveAndPlay() {
+  el.play.disabled = true;
+  // The field is the truth at the moment of the click: the launch must never use a
+  // previous value that the config write has not caught up with yet.
+  const field = commandInput && commandInput.isConnected ? commandInput : null;
+  const customCommand = field ? { enabled: !field.disabled, command: field.value } : null;
+  const result = await api.saveAndPlay(customCommand);
+  if (!result || !result.ok) el.play.disabled = false;
+}
+
+function openCloseModal() {
+  el.modal.hidden = false;
+  el.modalError.hidden = true;
+  el.modalSave.focus();
+}
+
+function closeModal() {
+  el.modal.hidden = true;
+}
+
+async function decideClose(decision) {
+  try {
+    const result = await api.closeDecision(decision);
+    if (result && result.ok === false) {
+      el.modalError.textContent = result.error || 'Could not save.';
+      el.modalError.hidden = false;
+      return;
+    }
+    closeModal();
+  } catch (error) {
+    // the window may already be gone
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------------------
+function wire() {
+  el.minimize.addEventListener('click', () => api.minimize());
+  el.close.addEventListener('click', () => api.close());
+  el.titlebarDrag.addEventListener('dblclick', () => api.toggleMaximize());
+  el.chooseFolder.addEventListener('click', async () => {
+    const result = await api.chooseFolder();
+    if (result && result.ok) setTimeout(updateFolder, 50);
+  });
+  el.save.addEventListener('click', () => saveSettings(true));
+  el.play.addEventListener('click', () => saveAndPlay());
+
+  el.modalCancel.addEventListener('click', () => decideClose('cancel'));
+  el.modalDiscard.addEventListener('click', () => decideClose('discard'));
+  el.modalSave.addEventListener('click', () => decideClose('save'));
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.modal.hidden) {
+      event.preventDefault();
+      decideClose('cancel');
+      return;
+    }
+    if (event.key === 'Enter' && !el.modal.hidden) {
+      event.preventDefault();
+      decideClose('save');
+      return;
+    }
+    if (event.ctrlKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      saveSettings(true);
+    }
+    if (event.ctrlKey && event.key === 'Enter') {
+      event.preventDefault();
+      saveAndPlay();
+    }
+  });
+
+  api.onStatus((status) => setStatus(status));
+  api.onState((payload) => {
+    state.status = payload.status;
+    state.baseline = payload.baseline;
+    state.initial = payload.initial;
+    state.gameDir = payload.gameDir;
+    state.gameFound = payload.gameFound;
+    state.running = payload.running;
+    setStatus(payload.status);
+    updateFolder();
+    updateDirty();
+    updatePlay();
+  });
+  api.onCloseRequest(() => openCloseModal());
+  api.onWindowState((payload) => {
+    document.body.classList.toggle('maximized', !!payload.maximized);
+  });
+}
+
+async function boot() {
+  state = await api.getState();
+  values = { ...state.values };
+  wire();
+  renderNav();
+  updateFolder();
+  setStatus(state.status);
+  updatePlay();
+  showPage(0);
+  // Used by the --shots harness: switch pages without touching any control.
+  window.__zeexShowPage = (index) => {
+    showPage(index);
+    return true;
+  };
+  // Used by the --shots harness after it edits the sandbox settings file: re-read it.
+  window.__zeexRefresh = async () => {
+    state = { ...state, ...(await api.getState()) };
+    values = { ...state.values };
+    updateFolder();
+    setStatus(state.status);
+    updatePlay();
+    renderPage();
+    updateDirty();
+    return true;
+  };
+  api.ready();
+}
+
+boot().catch((error) => {
+  el.statusText.textContent = `Could not start the interface: ${error.message}`;
+  el.statusDot.classList.add('error');
+});

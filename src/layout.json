@@ -1,0 +1,280 @@
+{
+  "pages": [
+    {
+      "title": "General",
+      "subtitle": "The picture the game is drawn at, and how it moves.",
+      "subtitles": {
+        "series-s": "The 1080p picture and how it moves.",
+        "series-x": "The 1440p picture and how it moves."
+      },
+      "console": {
+        "type": "console",
+        "key": "VICTORY_MENU_CONSOLE",
+        "title": "CONSOLE MODE",
+        "default": "series-x",
+        "options": [
+          {
+            "value": "series-s",
+            "label": "Series S",
+            "detail": "1080p picture, faster detail and effects"
+          },
+          {
+            "value": "series-x",
+            "label": "Series X",
+            "detail": "1440p picture, the stock level of detail"
+          }
+        ]
+      },
+      "sections": [
+        {
+          "title": "Picture",
+          "hint": "The in-game F1 menu edits these too — both write the same settings file.",
+          "rows": [
+            {
+              "key": "VICTORY_MENU_DLSS",
+              "label": "DLSS",
+              "note": "Draws at 1280×720 or below and scales to 1080p: quality 720p, balanced 626p, performance 540p, ultra performance 360p. DLAA is 720p quality here.",
+              "default": "quality",
+              "variants": [
+                {
+                  "when": { "key": "VICTORY_MENU_CONSOLE", "equals": "series-x" },
+                  "note": "Draws at a share of the output and scales up to 1440p: quality 66%, balanced 58%, performance 50%, ultra performance 33%. DLAA draws at the full output."
+                }
+              ],
+              "choices": [
+                { "value": "off", "text": "off (the game's own)", "set": { "VICTORY_MENU_DLSS": "off", "VICTORY_MENU_S_RES": "720" } },
+                { "value": "dlaa", "text": "DLAA (native)", "set": { "VICTORY_MENU_DLSS": "dlaa", "VICTORY_MENU_S_RES": "720" } },
+                { "value": "quality", "text": "quality", "set": { "VICTORY_MENU_DLSS": "quality", "VICTORY_MENU_S_RES": "720" } },
+                { "value": "balanced", "text": "balanced", "set": { "VICTORY_MENU_DLSS": "balanced", "VICTORY_MENU_S_RES": "626" } },
+                { "value": "performance", "text": "performance", "set": { "VICTORY_MENU_DLSS": "performance", "VICTORY_MENU_S_RES": "540" } },
+                { "value": "ultraperformance", "text": "ultra performance", "set": { "VICTORY_MENU_DLSS": "ultraperformance", "VICTORY_MENU_S_RES": "360" } }
+              ]
+            },
+            {
+              "key": "VICTORY_MENU_RES",
+              "label": "Output resolution",
+              "note": "With 4K, DLSS scales to 4K instead of 1440p.",
+              "default": "1440",
+              "when": { "key": "VICTORY_MENU_CONSOLE", "equals": "series-x" },
+              "choices": [
+                { "value": "1440", "text": "1440p" },
+                { "value": "1080to1440", "text": "1080p upscaled to 1440p" },
+                { "value": "4k", "text": "4K" }
+              ]
+            },
+            {
+              "key": "VICTORY_MENU_FRAMEGEN",
+              "label": "Frame generation",
+              "note": "Frames shown for each one drawn: smoother motion, more video memory. Off is the honest frame rate.",
+              "default": "0",
+              "choices": [
+                { "value": "0", "text": "off" },
+                { "value": "2", "text": "2x" },
+                { "value": "3", "text": "3x" },
+                { "value": "4", "text": "4x" }
+              ]
+            },
+            {
+              "key": "VICTORY_MENU_FG_TYPE",
+              "label": "Frame generation technology",
+              "note": "FSR 3 runs on any card; DLSS frame generation needs an RTX 40 or newer and is ignored on older cards.",
+              "default": "fsr",
+              "choices": [
+                { "value": "fsr", "text": "FSR 3 (any card)" },
+                { "value": "dlss", "text": "DLSS (RTX 40 and newer)" }
+              ]
+            },
+            {
+              "key": "VICTORY_MENU_FPS",
+              "label": "Frame rate cap",
+              "note": "The rate the title aims for; 30 is the game's own.",
+              "default": "30",
+              "choices": [
+                { "value": "30", "text": "30 (the game's own)" },
+                { "value": "40", "text": "40" },
+                { "value": "60", "text": "60" }
+              ]
+            },
+            {
+              "key": "VICTORY_FULLSCREEN",
+              "label": "Fullscreen",
+              "note": "On fills the screen without a border; off is a window you can move.",
+              "default": "1",
+              "emptyIs": "0",
+              "choices": [
+                { "value": "1", "text": "On (borderless)" },
+                { "value": "0", "text": "Off (windowed)" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Advanced",
+      "subtitle": "Detail, performance, prompts and diagnostics.",
+      "sections": [
+        {
+          "title": "Picture detail",
+          "rows": [
+            {
+              "key": "VICTORY_SHARPEN",
+              "label": "Sharpness",
+              "note": "A five-tap sharpen after the upscale; 0 leaves the picture alone.",
+              "default": "0.55",
+              "choices": [
+                { "value": "0", "text": "0 (off)" },
+                { "value": "0.25", "text": "0.25" },
+                { "value": "0.55", "text": "0.55" },
+                { "value": "0.75", "text": "0.75" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Performance",
+          "hint": "These change how the layer spends the card and the CPU, not what the title asks for.",
+          "rows": [
+            {
+              "key": "VICTORY_TEXTURE_MAX_DIM",
+              "label": "Texture detail cap",
+              "note": "Biggest texture edge kept: lower frees video memory and speeds uploads.",
+              "default": "512",
+              "choices": [
+                { "value": "256", "text": "256 px" },
+                { "value": "512", "text": "512 px" },
+                { "value": "1024", "text": "1024 px" },
+                { "value": "2048", "text": "2048 px" }
+              ]
+            },
+            {
+              "key": "VICTORY_TEXTURE_ROOM_PERCENT",
+              "label": "Texture memory share",
+              "note": "Percent of the card's memory the texture queue may use.",
+              "default": "86",
+              "choices": [
+                { "value": "80", "text": "80%" },
+                { "value": "84", "text": "84%" },
+                { "value": "86", "text": "86%" },
+                { "value": "90", "text": "90%" }
+              ]
+            },
+            {
+              "key": "VICTORY_PIPELINE_WAIT_ALL",
+              "label": "Wait for missing pipelines",
+              "note": "Dropping keeps the frame moving and leaves an object out for a moment; waiting stutters but draws everything. Dropping also writes VICTORY_HELD_FRAME_MS=20000.",
+              "default": "1",
+              "emptyIs": "1",
+              "choices": [
+                { "value": "0", "text": "0 (drop the draw, no stutter)" },
+                { "value": "1", "text": "1 (wait, up to 500 ms)" }
+              ]
+            },
+            {
+              "key": "VICTORY_PIPELINE_GIVE_UP_MS",
+              "label": "Abandon a slow compile after",
+              "note": "A shader build slower than this is given up for the rest of the run.",
+              "default": "10000",
+              "choices": [
+                { "value": "10000", "text": "10 s" },
+                { "value": "30000", "text": "30 s" },
+                { "value": "60000", "text": "60 s" }
+              ]
+            },
+            {
+              "key": "VICTORY_SHADER_OPT",
+              "label": "Shader optimiser",
+              "note": "447 draws hair as spikes; unset is the fixed set, 0 turns every pass off.",
+              "default": "",
+              "choices": [
+                { "value": "", "text": "unset (recommended)" },
+                { "value": "447", "text": "447 (old default)" },
+                { "value": "443", "text": "443" },
+                { "value": "427", "text": "427" },
+                { "value": "0", "text": "0 (no clean-up)" }
+              ]
+            },
+            {
+              "key": "VICTORY_SWEEP_AHEAD",
+              "label": "Pre-render ahead",
+              "note": "Lets the sweep work ahead of the flights instead of standing the submitting thread; on is faster.",
+              "default": "1",
+              "emptyIs": "0",
+              "choices": [
+                { "value": "1", "text": "On" },
+                { "value": "0", "text": "Off" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Prompts and input",
+          "rows": [
+            {
+              "key": "VICTORY_REPLACE_STREAMS",
+              "kind": "streams",
+              "label": "Button prompts",
+              "note": "Uses the enhanced keyboard-and-gamepad glyphs from the victory folder. Gamepad leaves the game's own icons.",
+              "default": "both",
+              "choices": [
+                { "value": "both", "text": "both (keyboard and gamepad)" },
+                { "value": "keyboard", "text": "keyboard only" },
+                { "value": "gamepad", "text": "gamepad (the game's own)" }
+              ]
+            },
+            {
+              "key": "VICTORY_MNK",
+              "label": "Mouse and keyboard",
+              "note": "Keyboard and mouse input, with the keys in bindings.ini; off is gamepad only.",
+              "default": "1",
+              "emptyIs": "0",
+              "choices": [
+                { "value": "1", "text": "On" },
+                { "value": "0", "text": "Off" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Diagnostics",
+          "hint": "Leave these off unless something needs naming.",
+          "rows": [
+            {
+              "key": "VICTORY_LIST_TRACE",
+              "label": "Command trace",
+              "note": "Keeps the last commands of each host list for a crash diagnosis; costs a little.",
+              "default": "0",
+              "emptyIs": "0",
+              "choices": [
+                { "value": "1", "text": "On" },
+                { "value": "0", "text": "Off" }
+              ]
+            },
+            {
+              "key": "VICTORY_SHADER_SAVE",
+              "kind": "dump",
+              "label": "Shaders dumped to disk",
+              "note": "Writes every console shader and its translation into a shaders-dump folder beside the game.",
+              "default": "off",
+              "choices": [
+                { "value": "off", "text": "Off" },
+                { "value": "on", "text": "Write to <game>\\shaders-dump" }
+              ]
+            },
+            {
+              "key": "VICTORY_FPS_LINE",
+              "label": "On-screen stats",
+              "note": "The frame rate line at the top of the screen.",
+              "default": "1",
+              "emptyIs": "1",
+              "choices": [
+                { "value": "1", "text": "On" },
+                { "value": "0", "text": "Off" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

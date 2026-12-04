@@ -1,0 +1,48 @@
+{
+  "name": "zeex-launcher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ZeeX - VI Launcher: pre-flight settings panel for the game",
+  "main": "electron/main.js",
+  "author": "ZorionTen",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^40.10.6",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.zeeex.launcher",
+    "productName": "ZeeX Launcher",
+    "executableName": "ZLauncher",
+    "artifactName": "ZLauncher.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "electron/**/*.js",
+      "src/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "ZLauncher.${ext}"
+    }
+  }
+}

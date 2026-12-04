@@ -1,0 +1,26 @@
+'use strict';
+
+// The only bridge between the renderer and the main process: a narrow, explicit API.
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('zeex', {
+  ready: () => ipcRenderer.send('renderer:ready'),
+  getState: () => ipcRenderer.invoke('state:get'),
+  setValue: (key, value) => ipcRenderer.send('value:set', { key, value }),
+  save: () => ipcRenderer.invoke('settings:save'),
+  saveAndPlay: (customCommand) => ipcRenderer.invoke('settings:save-and-play', customCommand),
+  setAutoUpdate: (enabled) => ipcRenderer.invoke('launcher:set-auto-update', enabled),
+  setCustomCommand: (payload) => ipcRenderer.invoke('launcher:set-custom', payload),
+  chooseFolder: () => ipcRenderer.invoke('folder:choose'),
+  openGameFolder: () => ipcRenderer.send('folder:open'),
+  openLogs: () => ipcRenderer.send('logs:open'),
+  minimize: () => ipcRenderer.send('window:minimize'),
+  toggleMaximize: () => ipcRenderer.send('window:toggle-max'),
+  close: () => ipcRenderer.send('window:close'),
+  closeDecision: (decision) => ipcRenderer.invoke('close:decision', decision),
+  onState: (callback) => ipcRenderer.on('state', (event, payload) => callback(payload)),
+  onStatus: (callback) => ipcRenderer.on('status', (event, payload) => callback(payload)),
+  onCloseRequest: (callback) => ipcRenderer.on('close-request', (event, payload) => callback(payload)),
+  onWindowState: (callback) => ipcRenderer.on('window:state', (event, payload) => callback(payload)),
+});
