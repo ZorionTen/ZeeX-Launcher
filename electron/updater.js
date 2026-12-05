@@ -78,7 +78,15 @@ async function download(asset, target) {
 
 // Compares the release asset with the stored record and the local ZX.exe.
 // Returns { status, update } where `update` is the record to store, or null.
-async function checkForUpdate({ gameDir, config, env = process.env, tokenFile }) {
+// No local ZX.exe at all is not an error: it is the first run's job to fetch one, so it takes the
+// same download path as an outdated build (into ZX.exe.new, verified the same way).
+async function checkForUpdate({
+  gameDir,
+  config,
+  env = process.env,
+  tokenFile,
+  endpoint = env.ZEEX_UPDATE_ENDPOINT || ENDPOINT,
+}) {
   const token = readToken(env, tokenFile);
   const headers = {
     'user-agent': 'ZeeX-Launcher',
@@ -88,7 +96,7 @@ async function checkForUpdate({ gameDir, config, env = process.env, tokenFile })
 
   let response;
   try {
-    response = await fetch(ENDPOINT, { headers, signal: AbortSignal.timeout(20000) });
+    response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(20000) });
   } catch (error) {
     return { status: 'update check failed (no network)', update: null, checked: true };
   }
@@ -134,18 +142,16 @@ async function checkForUpdate({ gameDir, config, env = process.env, tokenFile })
     };
   }
 
-  const storedMatches = stored && (
+  // A record only says anything about a file that is there: with no ZX.exe the download runs.
+  const storedMatches = local && stored && (
     (apiDigest && stored.sha256 === apiDigest) ||
-    (!apiDigest && stored.version === String(release.tag_name || '') && local && local.size === asset.size)
+    (!apiDigest && stored.version === String(release.tag_name || '') && local.size === asset.size)
   );
   const localMatches = local && asset.size != null && local.size === asset.size &&
     assetTime > 0 && local.mtimeMs >= assetTime;
 
   if (storedMatches || localMatches) {
     return { status: 'ZX.exe is up to date', update: null, checked: true };
-  }
-  if (!local) {
-    return { status: `update check: ${EXE_NAME} is not in the game folder`, update: null, checked: true };
   }
 
   try {

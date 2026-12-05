@@ -8,7 +8,7 @@ them.
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.0.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
+| `ZeeX-Launcher-Setup-1.0.1.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. It unpacks itself to `%TEMP%` on **every** start, which is where the time goes. | **~5 s** |
 
 Both write the same files — `<home>\launcher.json` and the engine's `darner-settings.txt` — and
@@ -28,7 +28,7 @@ engine, and the engine would skip carrying the earlier build's settings over:
 | `darner-settings.txt` | The engine settings. |
 | `launcher.json` | The launcher's own state: game folder, window bounds, update record, custom command, auto-update toggle. |
 | `game-dir.txt` | The chosen game folder, shared with other tools. |
-| `gh-token.txt` | Optional GitHub token for update checks (needed: the repository is private). |
+| `gh-token.txt` | Optional GitHub token for update checks (only needed if GitHub starts rate-limiting anonymous calls). |
 | `nvidia-sdk\` | Where the engine finds NVIDIA's Streamline, DLSS and frame generation files. |
 
 The earlier build kept its files in `%LOCALAPPDATA%\victory\`. On the first start — before
@@ -58,9 +58,10 @@ another name is refused ("That is not the game executable — the engine runs
 "Not chosen yet" and Save and play off.
 
 `ZX.exe` is not required in that folder: choosing a folder without it starts the update check at
-once, so the engine is downloaded without a restart. Save and play stays disabled until `ZX.exe`
-is there ("The engine is not installed yet — Save and play installs it once the download
-finishes.").
+once, downloads the engine and installs it there ("Downloading the engine…", then "The engine was
+installed; Save and play starts it."), so Play works without a restart. If the download cannot be
+made — no network, a failed digest — Play stays off and the
+status says why; a staged `ZX.exe.new` from an earlier run is installed at the next start.
 
 ## When things are saved
 
@@ -123,8 +124,8 @@ see; and a hidden row's line in the file is left exactly as it is.
 
 - **Auto update** — checks GitHub for a newer `ZX.exe` on start and downloads it; the update
   installs on the next play. The repository is the `REPO` constant in `electron/updater.js`
-  (`ZorionTen/StarX`); it is **private**, so the check needs a token: `gh-token.txt` in the
-  settings folder, or a `ZEEx_GH_TOKEN` environment variable. Without one GitHub answers
+  (`ZorionTen/StarX`); the repository is public, so the check needs no token — one can still
+  be given in `gh-token.txt` or `ZEEx_GH_TOKEN` for a rate-limited network. Without one GitHub answers
   "not found" and the check is skipped.
 - **Custom launch command** — run a command or `.cmd`/`.ps1`/`.exe` path instead of the
   `ZX.exe play` line above, with the game folder as the working directory. Leave the switch
@@ -224,4 +225,4 @@ The latest release, `v2026.12.05.01-zeex`, publishes `ZX.exe` with the SHA-256
 `99bd4d6f41f366e695dba060a9653a54cc8596e07298f5d09fa39b254e5526b6`. The check compares the
 release's asset and its digest with the record in `launcher.json` and the size of the local
 `ZX.exe`, and rejects a download that is not a program, is the wrong size, or does not match
-the digest. Because `ZorionTen/StarX` is private, a token is required (see above).
+the digest. `ZorionTen/StarX` is public, so no token is required (see above).

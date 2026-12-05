@@ -19,6 +19,7 @@ const { allRows, loadLayout } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
 const gamePicker = require('./game-pick');
+const { afterRendererReady } = require('./startup');
 
 const APP_TITLE = 'ZeeX — VI Launcher';
 
@@ -225,6 +226,7 @@ function loadingSnapshot() {
 }
 
 function snapshot() {
+  if (!layout) return loadingSnapshot();
   return {
     title: APP_TITLE,
     pages: [...visiblePages(), LAUNCHER_PAGE],
@@ -363,19 +365,41 @@ async function adoptGameDir(dir) {
   state.pickError = '';
   pushState();
 
-  if (configStore.hasExe(gameDir)) {
-    setStatus(`Game folder: ${gameDir}`);
-    await runUpdateCheck({ quiet: true });
-  } else {
+  const hadEngine = configStore.hasExe(gameDir);
+  if (hadEngine) setStatus(`Game folder: ${gameDir}`);
+  else {
     setStatus('Downloading the engine…');
     pushState();
-    await runUpdateCheck({ quiet: true });
-    if (!configStore.hasExe(gameDir)) {
-      setStatus('The engine is not installed yet — Save and play installs it once the ' +
-        'download finishes.', true);
-    }
+  }
+  await runUpdateCheck({ quiet: true });
+  await installStagedEngine();
+  if (!configStore.hasExe(gameDir) && !state.status.error) {
+    // The check said nothing went wrong but there is still no engine (a repository that cannot be
+    // reached, or a download that could not be installed): say plainly that Play is off and why.
+    setStatus('The engine is not installed yet — Save and play installs it once the download ' +
+      'finishes.', true);
   }
   pushState();
+}
+
+// A staged engine (ZX.exe.new) is installed at once when there is no ZX.exe at all: a player who
+// has just asked for it should not have to close and reopen the launcher, and Play stays off for a
+// file that is not there. An update of an existing install stays staged for the next play.
+async function installStagedEngine() {
+  if (!gameFound || configStore.hasExe(gameDir)) return false;
+  if (!fs.existsSync(path.join(gameDir, configStore.NEW_NAME))) return false;
+  try {
+    await game.prepareLaunch(gameDir);
+  } catch (error) {
+    setStatus(`Could not install the downloaded ${configStore.EXE_NAME}: ${error.message}`, true);
+    return false;
+  }
+  refreshGameDir();
+  if (!configStore.hasExe(gameDir)) return false;
+  state.pickError = '';
+  setStatus('The engine was installed; Save and play starts it.');
+  pushState();
+  return true;
 }
 
 // Asked for by the first-run modal and by the header's link; a refusal reopens the picker.
@@ -599,16 +623,21 @@ const panelWork = new Promise((resolve) => { panelReadyResolve = resolve; });
 
 async function startPanel() {
   if (panelReady) return;
-  // A layout.json beside the exe overrides the copy shipped inside the app.
-  const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
-  const beside = path.join(exeDir, 'layout.json');
-  const embedded = path.join(__dirname, '..', 'src', 'layout.json');
-  layoutFile = fs.existsSync(beside) ? beside : embedded;
-  layout = loadLayout(layoutFile);
-  refreshGameDir();
-  loadSettings({ keepStatus: true });
-  panelReady = true;
-  panelReadyResolve();
+  try {
+    // A layout.json beside the exe overrides the copy shipped inside the app.
+    const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
+    const beside = path.join(exeDir, 'layout.json');
+    const embedded = path.join(__dirname, '..', 'src', 'layout.json');
+    layoutFile = fs.existsSync(beside) ? beside : embedded;
+    layout = loadLayout(layoutFile);
+    refreshGameDir();
+    loadSettings({ keepStatus: true });
+  } catch (error) {
+    setStatus(`Could not read the settings: ${error.message}`, true);
+  } finally {
+    panelReady = true;
+    panelReadyResolve();
+  }
   mark('panelReady');
   writeStartupReport();
   if (homeProblem) {
@@ -621,6 +650,9 @@ async function startPanel() {
     setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
   }
   if (win && !win.isDestroyed()) pushState();
+  // An engine staged by an earlier run (the launcher was closed before it could be swapped in)
+  // is installed now, so the first start after the download can play.
+  if (gameFound && !configStore.hasExe(gameDir)) installStagedEngine().catch(() => {});
 }
 
 function createWindow() {
@@ -905,11 +937,16 @@ if (!gotLock) {
         await captureShots();
         return;
       }
-      pushState();
-      // Last, and off the paint path: one release check, after the window is up.
-      if (config.autoUpdate && gameFound) {
-        setTimeout(() => runUpdateCheck({ quiet: true }), 0);
-      }
+      // The panel work runs from the window's show handler and may still be going: pressing on
+      // would push a snapshot of a half-built panel and skip the update check for this run.
+      await afterRendererReady({
+        waitForPanel: () => panelWork,
+        pushState,
+        isGameFound: () => gameFound,
+        scheduleUpdateCheck: () => {
+          if (config.autoUpdate) setTimeout(() => runUpdateCheck({ quiet: true }), 0);
+        },
+      });
     });
   });
 
