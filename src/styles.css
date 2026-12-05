@@ -393,6 +393,18 @@ body.maximized .frame {
   line-height: 1.55;
 }
 
+/* A quiet line at the top of a developer-only page. */
+.dev-banner {
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 10px;
+  padding: 9px 13px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 /* ------------------------------------------------------------------ console mode */
 .console-block {
   display: flex;

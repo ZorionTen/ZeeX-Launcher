@@ -238,12 +238,22 @@ function renderPage() {
   el.content.textContent = '';
   const banner = layoutBanner();
   if (banner) el.content.appendChild(banner);
+  if (page.dev) el.content.appendChild(devBanner());
   if (page.launcher) renderLauncherPage();
   else {
     if (page.console) el.content.appendChild(consoleBlock(page));
     renderSettingsPage(page);
   }
   el.content.scrollTop = top;
+}
+
+// A developer-only page says what it is: the tuning below is for support, not for playing.
+function devBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'dev-banner';
+  banner.textContent = 'Advanced is for support and diagnostics: engine tuning that is not ' +
+    'needed to play. Turn Developer mode off on the Launcher page to hide it.';
+  return banner;
 }
 
 function layoutBanner() {
@@ -477,6 +487,29 @@ function renderLauncherPage() {
     },
   ));
 
+  built.rowsBox.appendChild(toggleRow(
+    {
+      label: 'Developer mode',
+      note: 'Shows engine tuning and diagnostics. Not needed to play.',
+    },
+    state.launcher.developer,
+    async (input) => {
+      el.statusText.textContent = 'Saving launcher setting…';
+      const result = await api.setDeveloper(input.checked);
+      if (!result || !result.ok) input.checked = !input.checked;
+    },
+  ));
+
+  el.content.appendChild(built.section);
+  // The custom launch command is a developer affordance: nothing on a player's panel runs a
+  // command line in place of ZX.exe.
+  if (state.launcher.developer) renderCommandCard();
+  else commandInput = null;
+  renderLinks();
+}
+
+function renderCommandCard() {
+  const built = card('CUSTOM LAUNCH', 'Runs instead of the normal ZX.exe line.');
   const commandRow = document.createElement('div');
   commandRow.className = 'row stack';
   const top = document.createElement('div');
@@ -510,7 +543,9 @@ function renderLauncherPage() {
   commandInput = input;
   built.rowsBox.appendChild(commandRow);
   el.content.appendChild(built.section);
+}
 
+function renderLinks() {
   const links = document.createElement('div');
   links.className = 'link-row';
   const folderLink = document.createElement('button');
@@ -620,17 +655,23 @@ function wire() {
   });
 
   api.onStatus((status) => setStatus(status));
+  // The page list changes with developer mode, and only then: the page on screen is rebuilt (and
+  // the sidebar too), while an ordinary value change leaves the controls the user is touching
+  // in place.
   api.onState((payload) => {
-    state.status = payload.status;
-    state.baseline = payload.baseline;
-    state.initial = payload.initial;
-    state.gameDir = payload.gameDir;
-    state.gameFound = payload.gameFound;
-    state.running = payload.running;
+    const before = state.pages.map((page) => page.title).join('\u0000');
+    const current = state.pages[pageIndex] ? state.pages[pageIndex].title : null;
+    state = { ...state, ...payload };
+    values = { ...payload.values };
     setStatus(payload.status);
     updateFolder();
-    updateDirty();
     updatePlay();
+    if (payload.pages.map((page) => page.title).join('\u0000') !== before) {
+      renderNav();
+      const kept = state.pages.findIndex((page) => page.title === current);
+      showPage(kept >= 0 ? kept : 0);
+    }
+    updateDirty();
   });
   api.onCloseRequest(() => openCloseModal());
   api.onWindowState((payload) => {

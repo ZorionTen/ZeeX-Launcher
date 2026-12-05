@@ -4,7 +4,7 @@
 // Nothing here touches Electron, so `node --test` can drive it directly.
 
 const fs = require('node:fs');
-const { isVictoryKey } = require('./settings-store');
+const { isSettingKey } = require('./settings-store');
 
 function text(value) {
   if (value == null) return null;
@@ -30,8 +30,8 @@ function readWhen(raw, key, notes) {
     return null;
   }
   const controller = text(source.key);
-  if (!controller || !isVictoryKey(controller)) {
-    notes.push(`row ${key} has a when without a VICTORY_ key - shown always`);
+  if (!controller || !isSettingKey(controller)) {
+    notes.push(`row ${key} has a when without a DARNER_ key - shown always`);
     return null;
   }
   const wanted = list(source.in);
@@ -93,8 +93,8 @@ function readRow(raw, notes, seenKeys) {
     notes.push('a row has no key - row hidden');
     return null;
   }
-  if (!isVictoryKey(key)) {
-    notes.push(`row ${key} has a key that is not VICTORY_ - row hidden`);
+  if (!isSettingKey(key)) {
+    notes.push(`row ${key} has a key that is not DARNER_ - row hidden`);
     return null;
   }
   const label = text(source.label);
@@ -136,7 +136,7 @@ function readRow(raw, notes, seenKeys) {
       sets = {};
       for (const [setKey, setValue] of Object.entries(rawSets)) {
         const written = text(setValue);
-        if (written != null && isVictoryKey(setKey)) sets[setKey] = written;
+        if (written != null && isSettingKey(setKey)) sets[setKey] = written;
       }
     }
     row.choices.push({
@@ -181,8 +181,8 @@ function readConsole(raw, notes) {
     return null;
   }
   const key = text(source.key);
-  if (!key || !isVictoryKey(key)) {
-    notes.push('a console control has no VICTORY_ key - control hidden');
+  if (!key || !isSettingKey(key)) {
+    notes.push('a console control has no DARNER_ key - control hidden');
     return null;
   }
   const options = [];
@@ -253,6 +253,8 @@ function readPage(raw, notes, seenKeys) {
     title,
     subtitle: text(source.subtitle) || '',
     subtitles: readSubtitles(source.subtitles),
+    // A developer-only page: the panel offers it only while developer mode is on.
+    dev: source.dev === true,
     console: consoleControl,
     sections,
   };

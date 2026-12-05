@@ -8,7 +8,9 @@ const crypto = require('node:crypto');
 
 const { NEW_NAME, EXE_NAME } = require('./config');
 
-// The game repository. GitHub redirects here if the repository is renamed.
+// The game repository. GitHub redirects here if the repository is renamed. It is private, so
+// the check only sees releases with a token: gh-token.txt in the settings folder, or
+// ZEEx_GH_TOKEN in the environment.
 const REPO = 'ZorionTen/StarX';
 const ASSET_NAME = 'ZX.exe';
 const ENDPOINT = `https://api.github.com/repos/${REPO}/releases/latest`;

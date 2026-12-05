@@ -11,6 +11,7 @@ const {
   isRowVisible,
   loadBaseline,
   loadValues,
+  readLegacySettings,
   sha256,
   writeFileAtomic,
 } = require('./settings-store');
@@ -37,6 +38,8 @@ let baseline = {};
 let initial = {};
 let gameDir = '';
 let gameFound = false;
+let homeProblem = '';
+let importedFile = '';
 let running = false;
 let launching = false;
 let pollTimer = null;
@@ -51,6 +54,17 @@ const state = {
 // ---------------------------------------------------------------------------------------
 // Startup state
 // ---------------------------------------------------------------------------------------
+// A page marked `dev` is engine tuning and diagnostics: it is offered only while the launcher's
+// developer mode is on. The rows of a hidden page are not loaded either, so a save never writes
+// a setting the player cannot see.
+function visiblePages() {
+  return layout.pages.filter((page) => !page.dev || config.developer);
+}
+
+function pageRows() {
+  return allRows(visiblePages());
+}
+
 function visibleRows() {
   return rows.filter((row) => isRowVisible(row, values));
 }
@@ -64,7 +78,14 @@ function setStatus(text, error = false) {
   if (win && !win.isDestroyed()) win.webContents.send('status', state.status);
 }
 
-function loadSettings({ keepStatus = false } = {}) {
+// Rows for the pages on screen now. `keepEdits` carries edits already made in the panel over to
+// the new row set, so turning developer mode on or off never throws them away.
+//
+// A first run beside the earlier build's settings shows those settings, keys renamed: nothing is
+// written until Save, which writes them into this build's file while the engine's own carry-over
+// may not have run yet. The baseline stays what this build's file holds (no line at all), so the
+// panel says plainly that they are not saved here yet.
+function loadSettings({ keepStatus = false, keepEdits = false } = {}) {
   let doc;
   let warning = '';
   try {
@@ -73,11 +94,40 @@ function loadSettings({ keepStatus = false } = {}) {
     warning = `Could not read the settings file (${error.message}); showing the defaults.`;
     doc = SettingsDocument.empty();
   }
-  values = loadValues(doc, rows);
-  initial = { ...values };
+  let source = doc;
+  let imported = null;
+  importedFile = '';
+  if (!doc.existed) {
+    for (const file of configStore.legacySettingsCandidates(process.env)) {
+      try {
+        imported = readLegacySettings(file);
+      } catch (error) {
+        imported = null; // an old file that cannot be read is simply not shown
+      }
+      if (imported) {
+        importedFile = file;
+        break;
+      }
+    }
+    if (imported) source = imported;
+  }
+  const previous = values;
+  rows = pageRows();
+  const loaded = loadValues(source, rows);
+  const shown = {};
+  for (const row of rows) {
+    shown[row.key] = keepEdits && Object.prototype.hasOwnProperty.call(previous, row.key)
+      ? previous[row.key]
+      : loaded[row.key];
+  }
+  values = shown;
+  initial = { ...loaded };
   baseline = loadBaseline(doc, rows);
   if (warning) setStatus(warning, true);
-  else if (!keepStatus) setStatus(`Settings loaded from ${where.settingsFile}.`);
+  else if (imported) {
+    setStatus('Showing the settings of the earlier build; Save writes them to ' +
+      `${where.settingsFile}.`);
+  } else if (!keepStatus) setStatus(`Settings loaded from ${where.settingsFile}.`);
 }
 
 function refreshGameDir() {
@@ -97,7 +147,7 @@ function refreshGameDir() {
 function snapshot() {
   return {
     title: APP_TITLE,
-    pages: [...layout.pages, LAUNCHER_PAGE],
+    pages: [...visiblePages(), LAUNCHER_PAGE],
     values,
     baseline,
     initial,
@@ -110,6 +160,7 @@ function snapshot() {
     layoutNotes: layout.notes,
     launcher: {
       autoUpdate: config.autoUpdate,
+      developer: config.developer,
       customCommand: { ...config.customCommand },
     },
     update: config.update,
@@ -141,6 +192,8 @@ function acceptSaved() {
 
 function saveSettings() {
   if (!isDirty()) return { ok: true, wrote: false, message: 'No changes to save.' };
+  const home = configStore.ensureHome(process.env);
+  if (!home.ok) return { ok: false, error: home.error };
   const previousHeld = { owned: config.heldOwned, hash: config.heldHash };
   let result;
   try {
@@ -151,7 +204,8 @@ function saveSettings() {
       values,
       baseline,
       gameDir,
-      victoryHome: where.home,
+      settingsHome: where.home,
+      legacyHome: where.legacyHome,
       heldOwned: config.heldOwned,
       heldHash: config.heldHash,
     });
@@ -312,7 +366,10 @@ async function saveAndPlay(customCommand = null) {
     pushState();
 
     try {
-      const started = await game.launchGame({ gameDir, customCommand: config.customCommand });
+      const started = await game.launchGame({
+        gameDir,
+        customCommand: config.customCommand,
+      });
       running = true;
       startRunningPoll();
       setStatus(started.kind === 'command'
@@ -433,7 +490,13 @@ function createWindow() {
 
   win.once('ready-to-show', () => {
     win.show();
-    if (!gameFound) {
+    if (homeProblem) {
+      setStatus(homeProblem, true);
+    } else if (importedFile && !gameFound) {
+      // The first thing an upgrading player should read: their picture is here, and Save keeps it.
+      setStatus('Showing the settings of the earlier build; Save writes them to ' +
+        `${where.settingsFile}.`);
+    } else if (!gameFound) {
       setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
     }
   });
@@ -495,6 +558,24 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // The page set and the rows follow the toggle at once: no restart, and no write to the game's
+  // settings file (only launcher.json records the choice).
+  ipcMain.handle('launcher:set-developer', (event, enabled) => {
+    config.developer = !!enabled;
+    try {
+      configStore.writeConfig(config);
+    } catch (error) {
+      setStatus(`Could not save the launcher setting: ${error.message}`, true);
+      return { ok: false };
+    }
+    loadSettings({ keepStatus: true, keepEdits: true });
+    setStatus(config.developer
+      ? 'Developer mode on: engine tuning and diagnostics are shown.'
+      : 'Developer mode off.');
+    pushState();
+    return { ok: true };
+  });
+
   ipcMain.handle('launcher:set-custom', (event, payload) => {
     config.customCommand = {
       enabled: !!(payload && payload.enabled),
@@ -525,10 +606,12 @@ function registerIpc() {
   ipcMain.on('logs:open', () => {
     const logs = path.join(gameDir || '', 'logs');
     const target = gameFound && fs.existsSync(logs) ? logs : where.home;
-    try {
-      fs.mkdirSync(target, { recursive: true });
-    } catch (error) {
-      // opening the existing folder is still worth a try
+    if (target === where.home) {
+      const home = configStore.ensureHome(process.env);
+      if (!home.ok) {
+        setStatus(home.error, true);
+        return;
+      }
     }
     shell.openPath(target).then((error) => {
       if (error) setStatus(`Could not open ${target}: ${error}`, true);
@@ -561,9 +644,10 @@ function registerIpc() {
 
 // ---------------------------------------------------------------------------------------
 // Screenshots (--shots): one PNG per page, then quit. Never launches the game.
-// The console profile decides which picture rows exist, so each sandbox home names its own in
-// VICTORY_MENU_CONSOLE: General lands in general-s.png or general-x.png. The file is not
-// changed; Advanced and Launcher are shot either way.
+// Developer mode decides which pages exist, so each sandbox home names its own state in
+// launcher.json: with it off the run writes player-general.png (and general-s.png or
+// general-x.png, per DARNER_MENU_CONSOLE in that home) plus launcher.png; with it on the run
+// writes dev-advanced.png. The files are not changed; the game is not started.
 // ---------------------------------------------------------------------------------------
 async function captureShots() {
   const folder = path.join(app.getAppPath(), 'shots');
@@ -571,7 +655,7 @@ async function captureShots() {
   let profile = 'series-x';
   try {
     const doc = SettingsDocument.read(where.settingsFile);
-    profile = doc.get('VICTORY_MENU_CONSOLE') === 'series-s' ? 'series-s' : 'series-x';
+    profile = doc.get('DARNER_MENU_CONSOLE') === 'series-s' ? 'series-s' : 'series-x';
   } catch (error) {
     // an unreadable file means the default profile; the window already shows it
   }
@@ -584,9 +668,16 @@ async function captureShots() {
     process.stdout.write(`shots/${name}.png\n`);
   };
 
-  await shoot(profile === 'series-s' ? 'general-s' : 'general-x', 0);
-  await shoot('advanced', 1);
-  await shoot('launcher', 2);
+  // The Launcher page is the last one: General first, Advanced when it is offered.
+  const launcherIndex = visiblePages().length;
+  if (config.developer) {
+    await shoot('dev-advanced', 1);
+    await shoot('dev-launcher', launcherIndex);
+  } else {
+    await shoot(profile === 'series-s' ? 'general-s' : 'general-x', 0);
+    await shoot('player-general', 0);
+    await shoot('launcher', launcherIndex);
+  }
 
   quitting = true;
   app.quit();
@@ -609,6 +700,11 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     app.setAppUserModelId('com.zeeex.launcher');
     where = configStore.paths(process.env);
+    // Before anything is written: the earlier build's folder becomes this one (once), or this one
+    // is made. A folder a running game holds is left alone and named in the window instead.
+    const home = configStore.ensureHome(process.env);
+    homeProblem = home.ok ? '' : home.error;
+    if (!home.ok) process.stderr.write(`${home.error}\n`);
     config = configStore.readConfig(process.env);
     refreshGameDir();
 
@@ -618,7 +714,6 @@ if (!gotLock) {
     const embedded = path.join(__dirname, '..', 'src', 'layout.json');
     const layoutFile = fs.existsSync(beside) ? beside : embedded;
     layout = loadLayout(layoutFile);
-    rows = allRows(layout.pages);
     loadSettings({ keepStatus: true });
 
     registerIpc();

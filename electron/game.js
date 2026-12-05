@@ -164,19 +164,43 @@ async function waitForNoGame(gameDir, seconds) {
   return gameProcesses(gameDir).length === 0;
 }
 
-// Custom command: cmd.exe /c <text> in the game folder. Otherwise ZX.exe play.
-function launchGame({ gameDir, customCommand }) {
+// Custom command: cmd.exe /c <text> in the game folder. Otherwise ZX.exe play, with the
+// switches below.
+// The child's environment is left alone but for one switch: the engine finds its own home
+// (%LOCALAPPDATA%\darner) and its own NVIDIA files, and runs its own carry-over from the
+// earlier build's folder. Setting DARNER_HOME here would read as "the player chose this folder"
+// and skip that carry-over, losing their picture settings; the launcher only honours a
+// DARNER_HOME the player set. Two pipeline workers: two shader builds at a time, because the
+// driver was reset once with the eight the engine picks by default.
+const PIPELINE_WORKERS = 'DARNER_PIPELINE_WORKERS=2';
+
+function engineEnv() {
+  return { DARNER_UPDATE_CHECK: '0' };
+}
+
+// What is started, without starting it: the test drives this, launchGame runs it.
+function launchSpec({ gameDir, customCommand, env = process.env }) {
   const command = customCommand && customCommand.enabled ? String(customCommand.command || '').trim() : '';
-  const file = command ? 'cmd.exe' : path.join(gameDir, EXE_NAME);
-  const args = command ? ['/c', command] : ['play'];
+  return {
+    file: command ? 'cmd.exe' : path.join(gameDir, EXE_NAME),
+    args: command ? ['/c', command] : ['play', '--set', PIPELINE_WORKERS],
+    cwd: gameDir,
+    env: { ...env, ...engineEnv() },
+    kind: command ? 'command' : 'game',
+  };
+}
+
+function launchGame({ gameDir, customCommand }) {
+  const spec = launchSpec({ gameDir, customCommand });
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(file, args, {
-        cwd: gameDir,
+      child = spawn(spec.file, spec.args, {
+        cwd: spec.cwd,
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
+        env: spec.env,
       });
     } catch (error) {
       reject(error);
@@ -186,15 +210,18 @@ function launchGame({ gameDir, customCommand }) {
     child.once('spawn', () => {
       const pid = child.pid;
       child.unref();
-      resolve({ pid, kind: command ? 'command' : 'game' });
+      resolve({ pid, kind: spec.kind });
     });
   });
 }
 
 module.exports = {
+  PIPELINE_WORKERS,
+  engineEnv,
   gameProcesses,
   killProcesses,
   launchGame,
+  launchSpec,
   looksLikeProgram,
   prepareLaunch,
   swapIn,

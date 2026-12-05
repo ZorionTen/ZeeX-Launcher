@@ -9,18 +9,22 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const KEY_PATTERN = /^VICTORY_[A-Z0-9_]+$/;
+const KEY_PATTERN = /^DARNER_[A-Z0-9_]+$/;
 
 // The key whose "off" state drags the held-frame limit with it.
-const K_WAIT = 'VICTORY_PIPELINE_WAIT_ALL';
-const K_HELD = 'VICTORY_HELD_FRAME_MS';
+const K_WAIT = 'DARNER_PIPELINE_WAIT_ALL';
+const K_HELD = 'DARNER_HELD_FRAME_MS';
+
+// The version line a save names, so the engine has nothing to migrate (its current format).
+const K_VERSION = 'DARNER_MENU_SETTINGS_VERSION';
+const SETTINGS_VERSION = '2';
 
 const KEEP_PREFIX = '\u0001';
 
 const NEW_FILE_HEADER =
   '# Saved by ZeeX - VI Launcher. The in-game F1 menu writes this file too (an empty value: unset).';
 
-function isVictoryKey(key) {
+function isSettingKey(key) {
   return typeof key === 'string' && KEY_PATTERN.test(key);
 }
 
@@ -29,7 +33,7 @@ function sha256(text) {
 }
 
 // ---------------------------------------------------------------------------------------
-// victory-settings.txt, line preserving: every non-managed line (a comment, a blank, some
+// darner-settings.txt, line preserving: every non-managed line (a comment, a blank, some
 // other tool's key) is kept exactly as it was read.
 // ---------------------------------------------------------------------------------------
 class SettingsDocument {
@@ -52,7 +56,7 @@ class SettingsDocument {
     if (equals <= 0) return { raw, key: null, value: null };
     const key = raw.slice(0, equals).trim();
     const value = raw.slice(equals + 1).trim();
-    if (!isVictoryKey(key)) return { raw, key: null, value: null };
+    if (!isSettingKey(key)) return { raw, key: null, value: null };
     return { raw, key, value };
   }
 
@@ -121,6 +125,34 @@ class SettingsDocument {
 }
 
 // ---------------------------------------------------------------------------------------
+// The pre-this-build settings file: the same keys under another prefix (VICTORY_ → DARNER_),
+// the same values. Shown as the panel's starting values when this build's own file does not
+// exist yet, so a player who saves before the engine has carried the old file over keeps them.
+// ---------------------------------------------------------------------------------------
+const LEGACY_KEY = /^VICTORY_[A-Z0-9_]+$/;
+
+function renamedKeys(text) {
+  const source = text == null ? '' : String(text);
+  return source.split(/\r?\n/).map((line) => {
+    const equals = line.indexOf('=');
+    if (equals <= 0) return line;
+    const key = line.slice(0, equals).trim();
+    if (!LEGACY_KEY.test(key)) return line;
+    return `DARNER_${key.slice('VICTORY_'.length)}=${line.slice(equals + 1)}`;
+  }).join('\r\n');
+}
+
+// The old file as a document, or null when there is none to read.
+function readLegacySettings(file) {
+  try {
+    return new SettingsDocument(renamedKeys(fs.readFileSync(file, 'utf8')), false);
+  } catch (error) {
+    if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return null;
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------------------
 // Rows: the file's token for what a row shows, and the value a save writes for it.
 // ---------------------------------------------------------------------------------------
 function tokenFor(kind, emptyIs, raw) {
@@ -146,11 +178,26 @@ function streamsAtlasFor(token) {
   return null;
 }
 
+// Where the prompt atlas is: the settings folder first, then the folder an earlier build's
+// atlas was left in, so a file that is already on the disk is the one named.
+function atlasPath(settingsHome, legacyHome, name) {
+  const folders = [settingsHome || '', legacyHome || ''].filter((folder) => folder.length > 0);
+  for (const folder of folders) {
+    const candidate = path.join(folder, name);
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch (error) {
+      // a folder that cannot be asked is simply tried next
+    }
+  }
+  return path.join(settingsHome || '', name);
+}
+
 // The value a save writes for a token; null means the line is left out entirely.
-function writtenValue(kind, token, gameDir, victoryHome) {
+function writtenValue(kind, token, gameDir, settingsHome, legacyHome) {
   if (kind === 'streams') {
     const atlas = streamsAtlasFor(token);
-    if (atlas != null) return `data.rpf@293433344=${path.join(victoryHome || '', atlas)}`;
+    if (atlas != null) return `data.rpf@293433344=${atlasPath(settingsHome, legacyHome, atlas)}`;
     if (token === 'gamepad') return null;
     return token;
   }
@@ -226,10 +273,19 @@ function loadValues(doc, rows) {
 }
 
 // The file's token per row, null where it holds no line: a save compares the shown value
-// against this, so the first save writes every visible row that has a concrete value.
+// against this, so the first save writes every visible row that has a concrete value. A row
+// whose shown default writes no line at all (an unset switch, the dump off) is already what
+// the file says by holding no line: its baseline is that default, not null.
 function loadBaseline(doc, rows) {
   const baseline = {};
-  for (const row of rows) baseline[row.key] = rowToken(doc, row);
+  for (const row of rows) {
+    const token = rowToken(doc, row);
+    if (token == null && writtenValue(row.kind, row.default, '', '') === null) {
+      baseline[row.key] = row.default;
+    } else {
+      baseline[row.key] = token;
+    }
+  }
   return baseline;
 }
 
@@ -247,7 +303,7 @@ function isRowVisible(row, values) {
 // ---------------------------------------------------------------------------------------
 // Compose: the file as a save would write it, or null when no row changed.
 // ---------------------------------------------------------------------------------------
-function compose({ doc, rows, values, baseline, gameDir, victoryHome, heldOwned, heldHash }) {
+function compose({ doc, rows, values, baseline, gameDir, settingsHome, legacyHome, heldOwned, heldHash }) {
   const out = doc.clone();
   // The claim only holds while the file is still the text that write produced.
   let ownsHeld = !!heldOwned && !!heldHash && heldHash === sha256(doc.rawText);
@@ -261,7 +317,7 @@ function compose({ doc, rows, values, baseline, gameDir, victoryHome, heldOwned,
       // The "keep what F1 saved" token names no choice, so it writes nothing at all.
       if (!chosen || Object.keys(chosen.set || {}).length === 0) continue;
       for (const [key, token] of Object.entries(chosen.set)) {
-        const written = writtenValue(key === row.key ? row.kind : null, token, gameDir, victoryHome);
+        const written = writtenValue(key === row.key ? row.kind : null, token, gameDir, settingsHome, legacyHome);
         const now = out.get(key);
         if (written === null ? !now : written === now) continue;
         changed = true;
@@ -270,7 +326,7 @@ function compose({ doc, rows, values, baseline, gameDir, victoryHome, heldOwned,
       }
       continue;
     }
-    const written = writtenValue(row.kind, values[row.key], gameDir, victoryHome);
+    const written = writtenValue(row.kind, values[row.key], gameDir, settingsHome, legacyHome);
     if (written === null ? !out.get(row.key) : written === out.get(row.key)) continue;
     changed = true;
     if (written === null) out.remove(row.key);
@@ -297,15 +353,21 @@ function compose({ doc, rows, values, baseline, gameDir, victoryHome, heldOwned,
     }
   }
 
+  // The file's own version line: the engine reads a file without one as older than it is and
+  // asks, at the next start, whether its engine switches may be dropped so its defaults apply —
+  // the switches this panel just wrote. A save names the version the panel writes.
+  if (changed && out.get(K_VERSION) !== SETTINGS_VERSION) {
+    out.set(K_VERSION, SETTINGS_VERSION);
+  }
+
   const heldOwnedAfter = ownsHeld && out.get(K_HELD) === '20000';
   if (!changed) return null;
   return { text: out.toText(), heldOwnedAfter };
 }
 
-// UTF-8 no BOM, CRLF, atomic: write beside the target, then move it into place.
+// UTF-8 no BOM, CRLF, atomic: write beside the target, then move it into place. The folder is
+// the caller's to make (`config.ensureHome`), so a write here never invents an empty home.
 function writeFileAtomic(file, text) {
-  const folder = path.dirname(file);
-  fs.mkdirSync(folder, { recursive: true });
   const temporary = `${file}.tmp`;
   fs.writeFileSync(temporary, text, { encoding: 'utf8' });
   try {
@@ -332,20 +394,25 @@ function writeFileAtomic(file, text) {
 module.exports = {
   KEEP_PREFIX,
   K_HELD,
+  K_VERSION,
   K_WAIT,
   NEW_FILE_HEADER,
+  SETTINGS_VERSION,
   SettingsDocument,
+  atlasPath,
   compose,
   fileValues,
   findChoice,
   isKeep,
   isRowVisible,
-  isVictoryKey,
+  isSettingKey,
   keepToken,
   keepValue,
   linkedToken,
   loadBaseline,
   loadValues,
+  readLegacySettings,
+  renamedKeys,
   rowToken,
   sha256,
   streamsAtlasFor,

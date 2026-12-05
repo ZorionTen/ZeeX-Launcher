@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('zeex', {
   save: () => ipcRenderer.invoke('settings:save'),
   saveAndPlay: (customCommand) => ipcRenderer.invoke('settings:save-and-play', customCommand),
   setAutoUpdate: (enabled) => ipcRenderer.invoke('launcher:set-auto-update', enabled),
+  setDeveloper: (enabled) => ipcRenderer.invoke('launcher:set-developer', enabled),
   setCustomCommand: (payload) => ipcRenderer.invoke('launcher:set-custom', payload),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   openGameFolder: () => ipcRenderer.send('folder:open'),

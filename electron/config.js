@@ -1,7 +1,7 @@
 'use strict';
 
 // launcher.json: the launcher's own state, kept beside the game's settings.
-// %LOCALAPPDATA%\victory\launcher.json (VICTORY_HOME wins when the layer has been moved).
+// %LOCALAPPDATA%\darner\launcher.json (DARNER_HOME wins when the player set one).
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -15,31 +15,130 @@ const DUMP_DIR = 'shaders-dump';
 const WINDOW_DEFAULT = { width: 1000, height: 740 };
 const WINDOW_MIN = { width: 900, height: 640 };
 
-function paths(env = process.env) {
-  const named = env.VICTORY_HOME;
-  const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  let home;
+// The engine's home: the folder the player named in DARNER_HOME, else %LOCALAPPDATA%\darner —
+// the same folder the engine itself uses, so its own carry-over from %LOCALAPPDATA%\victory runs
+// (a DARNER_HOME the launcher set itself would make the engine take the folder as chosen and
+// skip that carry-over).
+function homeFrom(env) {
+  const named = env.DARNER_HOME;
   if (named && named.trim()) {
     const value = named.trim();
     // A Windows path handed to a test runner on another OS stays a Windows path.
-    home = /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') ? value : path.resolve(value);
-  } else {
-    home = path.join(localAppData, 'victory');
+    return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') ? value : path.resolve(value);
   }
+  const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  return path.join(localAppData, 'darner');
+}
+
+function paths(env = process.env) {
+  const home = homeFrom(env);
+  const named = !!(env.DARNER_HOME && env.DARNER_HOME.trim());
+  const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  // The folder the layer used before this build; read for the game folder and the settings the
+  // first run shows. Never written, and moved whole into the home by ensureHome.
+  const legacy = path.join(localAppData, 'victory');
   return {
     home,
+    named,
     configFile: path.join(home, 'launcher.json'),
-    settingsFile: path.join(home, 'victory-settings.txt'),
+    settingsFile: path.join(home, 'darner-settings.txt'),
     tokenFile: path.join(home, 'gh-token.txt'),
-    legacyIni: path.join(home, 'panel.ini'),
+    nvidiaDir: path.join(home, 'nvidia-sdk'),
     gameDirFile: path.join(home, 'game-dir.txt'),
+    legacyHome: legacy,
+    legacySettingsFile: path.join(legacy, 'victory-settings.txt'),
+    legacyConfigFile: path.join(legacy, 'launcher.json'),
+    legacyGameDirFile: path.join(legacy, 'game-dir.txt'),
+    legacyIni: path.join(legacy, 'panel.ini'),
   };
+}
+
+function isDirectory(dir) {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch (error) {
+    return false;
+  }
+}
+
+// A junction (or a directory link) from the old path to the new one, so a tool that still writes
+// to %LOCALAPPDATA%\victory reaches the same files. Best effort: the move is the part that counts.
+function linkHome(at, to) {
+  try {
+    fs.symlinkSync(to, at, 'junction');
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// Makes the home exist the way the engine's own first start does it: the earlier build's folder
+// becomes this one, whole and once, and the old path is left as a link. Creating an empty folder
+// here would tell the engine there is nothing to carry over — the player's saves, cache, NVIDIA
+// files and token would stay behind in %LOCALAPPDATA%\victory for good.
+//
+// A folder a running game holds cannot be moved: then nothing is created and the caller says so
+// (close the game, reopen the launcher) rather than leaving an empty folder in the way.
+function ensureHome(env = process.env) {
+  const where = paths(env);
+  const result = { ok: true, home: where.home, moved: false, linked: false, code: '', error: '' };
+  try {
+    if (fs.existsSync(where.home)) return result;
+    // A folder the player named is their own: never moved into (the engine skips it too).
+    if (!where.named && isDirectory(where.legacyHome)) {
+      try {
+        fs.renameSync(where.legacyHome, where.home);
+      } catch (error) {
+        return {
+          ...result,
+          ok: false,
+          code: error.code || 'MOVE_FAILED',
+          error: `Could not move ${where.legacyHome} to ${where.home} (${error.message}). ` +
+            'Close the game, then reopen the launcher. Nothing was changed or created.',
+        };
+      }
+      result.moved = true;
+      result.linked = linkHome(where.legacyHome, where.home);
+      return result;
+    }
+    fs.mkdirSync(where.home, { recursive: true });
+    return result;
+  } catch (error) {
+    return {
+      ...result,
+      ok: false,
+      code: error.code || 'HOME_FAILED',
+      error: `Could not create ${where.home} (${error.message}).`,
+    };
+  }
+}
+
+// The home, made if need be; throws the message ensureHome wrote.
+function ensuredHome(env = process.env) {
+  const result = ensureHome(env);
+  if (!result.ok) {
+    const error = new Error(result.error);
+    error.code = result.code;
+    throw error;
+  }
+  return result;
+}
+
+// Where the settings the first run shows may be: inside the home first (a folder ensureHome moved
+// whole brings victory-settings.txt with it, and the engine's own carry-over reads it there), then
+// the old folder itself (the player named a folder of their own, so nothing was moved).
+function legacySettingsCandidates(env = process.env) {
+  const where = paths(env);
+  const list = [path.join(where.home, 'victory-settings.txt')];
+  if (!list.includes(where.legacySettingsFile)) list.push(where.legacySettingsFile);
+  return list;
 }
 
 function defaultConfig() {
   return {
     gameDir: '',
     autoUpdate: true,
+    developer: false,
     customCommand: { enabled: false, command: '' },
     window: { ...WINDOW_DEFAULT },
     heldOwned: false,
@@ -65,6 +164,7 @@ function normalizeConfig(raw) {
   return {
     gameDir: typeof raw.gameDir === 'string' ? raw.gameDir : '',
     autoUpdate: raw.autoUpdate === undefined ? base.autoUpdate : !!raw.autoUpdate,
+    developer: raw.developer === undefined ? base.developer : !!raw.developer,
     customCommand: {
       enabled: !!custom.enabled,
       command: typeof custom.command === 'string' ? custom.command : '',
@@ -105,6 +205,17 @@ function readLegacyGameDir(file) {
   return '';
 }
 
+// The game folder a launcher.json holds, for the one kept in the pre-this-build folder.
+function readConfigGameDir(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed.gameDir === 'string') return parsed.gameDir;
+  } catch (error) {
+    // absent or broken: nothing to migrate
+  }
+  return '';
+}
+
 function readConfig(env = process.env) {
   const where = paths(env);
   let parsed = null;
@@ -119,8 +230,8 @@ function readConfig(env = process.env) {
 }
 
 function writeConfig(config, env = process.env) {
+  ensuredHome(env);
   const where = paths(env);
-  fs.mkdirSync(where.home, { recursive: true });
   const text = `${JSON.stringify(config, null, 2)}\n`;
   const temporary = `${where.configFile}.tmp`;
   fs.writeFileSync(temporary, text, 'utf8');
@@ -149,8 +260,8 @@ function readGameDirFile(file) {
 
 // Also record the choice where other tools look for it.
 function writeGameDirFile(dir, env = process.env) {
+  ensuredHome(env);
   const where = paths(env);
-  fs.mkdirSync(where.home, { recursive: true });
   fs.writeFileSync(where.gameDirFile, `${dir}\n`, 'utf8');
   return where.gameDirFile;
 }
@@ -163,10 +274,17 @@ function hasExe(folder) {
   }
 }
 
-// config -> %LOCALAPPDATA%\victory\game-dir.txt -> the legacy panel.ini -> nothing (picker).
+// config -> %LOCALAPPDATA%\darner\game-dir.txt -> the pre-this-build folder's copy (its
+// launcher.json, game-dir.txt and legacy panel.ini) -> nothing (picker).
 function resolveGameDir(config, env = process.env) {
   const where = paths(env);
-  const candidates = [config.gameDir, readGameDirFile(where.gameDirFile), readLegacyGameDir(where.legacyIni)];
+  const candidates = [
+    config.gameDir,
+    readGameDirFile(where.gameDirFile),
+    readConfigGameDir(where.legacyConfigFile),
+    readGameDirFile(where.legacyGameDirFile),
+    readLegacyGameDir(where.legacyIni),
+  ];
   for (const candidate of candidates) {
     if (!candidate) continue;
     if (hasExe(candidate)) return { dir: candidate.replace(/[\\/]+$/, ''), found: true };
@@ -177,12 +295,15 @@ function resolveGameDir(config, env = process.env) {
 module.exports = {
   DUMP_DIR,
   EXE_NAME,
+  ensureHome,
+  ensuredHome,
   NEW_NAME,
   PENDING_NAME,
   WINDOW_DEFAULT,
   WINDOW_MIN,
   defaultConfig,
   hasExe,
+  legacySettingsCandidates,
   normalizeConfig,
   paths,
   readConfig,
