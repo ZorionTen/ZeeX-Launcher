@@ -8,7 +8,7 @@ them.
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.1.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
+| `ZeeX-Launcher-Setup-1.0.2.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. It unpacks itself to `%TEMP%` on **every** start, which is where the time goes. | **~5 s** |
 
 Both write the same files — `<home>\launcher.json` and the engine's `darner-settings.txt` — and
@@ -103,6 +103,10 @@ own — a `DARNER_HOME` in the environment would tell it the folder was chosen a
 
 `DARNER_PIPELINE_WORKERS=2` keeps two shader builds running at a time: the engine's default
 (eight) reset the graphics driver once.
+
+The game is started without a console window: it is a console-subsystem program, so the child is
+spawned hidden rather than detached (detached gives it a console of its own, which no hide flag
+suppresses). Closing the launcher does not close the game.
 
 ## Developer mode
 

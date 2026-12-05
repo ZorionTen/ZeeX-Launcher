@@ -179,6 +179,12 @@ function engineEnv() {
 }
 
 // What is started, without starting it: the test drives this, launchGame runs it.
+//
+// Not detached: on Windows that flag means DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, which
+// gives a console-subsystem child (ZX.exe is one) a console window of its own — an empty black
+// window for the whole load — and windowsHide is not honoured in that mode. A child is not killed
+// with its parent on Windows (no job object is made here), so the game still outlives the
+// launcher; `unref()` only lets the launcher exit without waiting.
 function launchSpec({ gameDir, customCommand, env = process.env }) {
   const command = customCommand && customCommand.enabled ? String(customCommand.command || '').trim() : '';
   return {
@@ -187,6 +193,9 @@ function launchSpec({ gameDir, customCommand, env = process.env }) {
     cwd: gameDir,
     env: { ...env, ...engineEnv() },
     kind: command ? 'command' : 'game',
+    detached: false,
+    windowsHide: true,
+    stdio: 'ignore',
   };
 }
 
@@ -197,9 +206,9 @@ function launchGame({ gameDir, customCommand }) {
     try {
       child = spawn(spec.file, spec.args, {
         cwd: spec.cwd,
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
+        detached: spec.detached,
+        stdio: spec.stdio,
+        windowsHide: spec.windowsHide,
         env: spec.env,
       });
     } catch (error) {

@@ -16,6 +16,24 @@ test('the normal launch is ZX.exe play with two pipeline workers', () => {
   assert.equal(spec.kind, 'game');
 });
 
+test('the game is not detached: a console-subsystem child would get its own black window', () => {
+  const spec = game.launchSpec({ gameDir: GAME_DIR, customCommand: null });
+  // Windows maps detached to DETACHED_PROCESS, which gives ZX.exe a console window and ignores
+  // windowsHide. The child is not killed with its parent without it.
+  assert.equal(spec.detached, false);
+  assert.equal(spec.windowsHide, true);
+  assert.equal(spec.stdio, 'ignore');
+
+  // The custom command is started the same way.
+  const custom = game.launchSpec({
+    gameDir: GAME_DIR,
+    customCommand: { enabled: true, command: 'start.bat' },
+  });
+  assert.equal(custom.detached, false);
+  assert.equal(custom.windowsHide, true);
+  assert.equal(custom.stdio, 'ignore');
+});
+
 test('the child environment adds no home and no NVIDIA folder: only the update check is off', () => {
   const spec = game.launchSpec({ gameDir: GAME_DIR, customCommand: null });
   assert.deepEqual(game.engineEnv(), { DARNER_UPDATE_CHECK: '0' });
