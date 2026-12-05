@@ -28,7 +28,8 @@ html,
 body {
   height: 100%;
   margin: 0;
-  background: transparent;
+  /* Before any layout: the deepest background, so nothing the window shows is white. */
+  background: #04070b;
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 13px;
@@ -872,6 +873,20 @@ body.maximized .frame {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+/* The first-run question: the game executable, named exactly. */
+.pick-modal {
+  width: 460px;
+}
+
+.pick-modal code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .modal-body {

@@ -2,7 +2,19 @@
 
 A small Electron panel that edits the ZeeX engine's settings and starts the game. Values are
 written to the same `darner-settings.txt` the in-game F1 menu uses, so either place can change
-them. The launcher itself ships as a portable `ZLauncher.exe`.
+them.
+
+## Download
+
+| Build | What it is | Time to appear |
+| --- | --- | --- |
+| `ZeeX-Launcher-Setup-1.0.0.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
+| `ZLauncher.exe` | Portable: no install, runs from anywhere. It unpacks itself to `%TEMP%` on **every** start, which is where the time goes. | **~5 s** |
+
+Both write the same files — `<home>\launcher.json` and the engine's `darner-settings.txt` — and
+neither keeps anything beside the executable. A `layout.json` next to `ZLauncher.exe` overrides
+the embedded panel for the portable build; the installed build uses the copy inside its `app.asar`
+(its install folder has no `layout.json`).
 
 ## Where it writes
 
@@ -35,6 +47,20 @@ panel shows the old file's values, keys renamed (`VICTORY_` → `DARNER_`, same 
 nothing. Save writes them into `darner-settings.txt`, so a player who saves before the engine's
 own carry-over has run keeps their picture settings. The values are shown, not saved: the panel
 says there are unsaved changes until Save is pressed, which is exactly true.
+
+## First run: the game executable
+
+The first start asks **where the game is**: point at `game_scarlett_master.exe` in your own dump,
+and the folder it is in becomes the game folder. The panel stays behind a modal until that is
+answered or put aside; the header's **Choose game…** link opens the same picker. A file of
+another name is refused ("That is not the game executable — the engine runs
+`game_scarlett_master.exe`") and the picker opens again. Cancelling leaves the panel open with
+"Not chosen yet" and Save and play off.
+
+`ZX.exe` is not required in that folder: choosing a folder without it starts the update check at
+once, so the engine is downloaded without a restart. Save and play stays disabled until `ZX.exe`
+is there ("The engine is not installed yet — Save and play installs it once the download
+finishes.").
 
 ## When things are saved
 
@@ -169,8 +195,19 @@ command trace (`VICTORY_LIST_TRACE`) of the older build.
 npm i
 npm start        # run the app
 npm test         # unit tests (node --test)
-npm run dist     # portable Windows build -> dist/ZLauncher.exe
+npm run dist     # Windows builds -> dist/ZeeX-Launcher-Setup-<version>.exe and dist/ZLauncher.exe
 ```
+
+The NSIS installer needs the build to run on Windows (or wine on Linux/macOS: electron-builder
+runs the generated installer once to extract its uninstaller). Without wine, build just the
+portable with `npx electron-builder --win portable`.
+
+Every start writes `startup.json` beside the settings: the times from process start to
+`whenReady`, window creation, `did-finish-load`, `ready-to-show`, `show()` and the first paint.
+`--measure` closes the launcher shortly after that frame, so the numbers can be taken without
+touching the window. The window is opened before the game folder, the settings file and any
+update check are looked at, and shows only once its first frame is painted, on the app's own
+`#04070B` background.
 
 `npm start -- --shots` captures the page screenshots used for review into `shots/`: with
 developer mode off `player-general.png` (plus `general-s.png`/`general-x.png` for the profile that

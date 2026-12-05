@@ -71,6 +71,7 @@ test('the game folder resolves from config, then game-dir.txt, then panel.ini, t
   const third = path.join(folder, 'three');
   for (const dir of [first, second, third]) {
     fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'game_scarlett_master.exe'), 'MZ');
     fs.writeFileSync(path.join(dir, 'ZX.exe'), 'MZ');
   }
   fs.writeFileSync(path.join(folder, 'game-dir.txt'), `${second}\r\n`);
@@ -95,7 +96,7 @@ test('the game folder is carried over from the folder the earlier build kept', (
   delete env.DARNER_HOME;
   const game = path.join(local, 'game');
   fs.mkdirSync(game, { recursive: true });
-  fs.writeFileSync(path.join(game, 'ZX.exe'), 'MZ');
+  fs.writeFileSync(path.join(game, 'game_scarlett_master.exe'), 'MZ');
 
   // Nothing new yet: the earlier build's launcher.json names the folder.
   fs.mkdirSync(path.join(local, 'victory'), { recursive: true });
@@ -110,7 +111,7 @@ test('the game folder is carried over from the folder the earlier build kept', (
   // The new folder wins once it names one.
   const elsewhere = path.join(local, 'elsewhere');
   fs.mkdirSync(elsewhere, { recursive: true });
-  fs.writeFileSync(path.join(elsewhere, 'ZX.exe'), 'MZ');
+  fs.writeFileSync(path.join(elsewhere, 'game_scarlett_master.exe'), 'MZ');
   fs.mkdirSync(path.join(local, 'darner'), { recursive: true });
   fs.writeFileSync(path.join(local, 'darner', 'game-dir.txt'), `${elsewhere}\r\n`);
   assert.deepEqual(config.resolveGameDir({ gameDir: '' }, env), { dir: elsewhere, found: true });

@@ -31,6 +31,10 @@ const el = {
   dirtyText: document.getElementById('dirtyText'),
   save: document.getElementById('saveButton'),
   play: document.getElementById('playButton'),
+  pick: document.getElementById('pickLayer'),
+  pickError: document.getElementById('pickError'),
+  pickOpen: document.getElementById('pickOpen'),
+  pickLater: document.getElementById('pickLater'),
   modal: document.getElementById('modalLayer'),
   modalError: document.getElementById('modalError'),
   modalCancel: document.getElementById('modalCancel'),
@@ -42,6 +46,7 @@ let state = null;
 let values = {};
 let pageIndex = 0;
 let commandInput = null;
+let pickDismissed = false;
 
 const isKeep = (token) => typeof token === 'string' && token.startsWith(KEEP_PREFIX);
 const keepValue = (token) => (isKeep(token) ? token.slice(KEEP_PREFIX.length) : token);
@@ -169,8 +174,47 @@ function updateFolder() {
   el.folderPath.title = full || 'ZX.exe was not found in a known folder';
 }
 
+// The engine (ZX.exe) has to be in the game folder before anything can start; the folder alone
+// is not enough, and Play never turns itself on while the download is still pending.
 function updatePlay() {
-  el.play.disabled = !!state.running;
+  el.play.disabled = !!state.running || !state.engineInstalled;
+}
+
+// The first-run modal: the game executable is asked for before the panel is used. It stays
+// until a game folder is chosen or the player puts it aside.
+function showPick() {
+  el.pick.hidden = false;
+  el.pickOpen.focus();
+}
+
+function hidePick() {
+  el.pick.hidden = true;
+}
+
+function updatePickError() {
+  const message = state.pickError || '';
+  el.pickError.textContent = message;
+  el.pickError.hidden = !message;
+}
+
+async function chooseGame() {
+  el.pickOpen.disabled = true;
+  el.pickLater.disabled = true;
+  // The modal has been answered: a state push that arrives while the picker is open must not put
+  // it back. Success hides it through the game folder; a cancel leaves the panel usable, with no
+  // game folder and Play off.
+  pickDismissed = true;
+  try {
+    const result = await api.chooseGame();
+    hidePick();
+    if (result && result.ok) state.gameFound = true;
+    updatePickError();
+    updateFolder();
+    updatePlay();
+  } finally {
+    el.pickOpen.disabled = false;
+    el.pickLater.disabled = false;
+  }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -623,8 +667,14 @@ function wire() {
   el.close.addEventListener('click', () => api.close());
   el.titlebarDrag.addEventListener('dblclick', () => api.toggleMaximize());
   el.chooseFolder.addEventListener('click', async () => {
-    const result = await api.chooseFolder();
+    const result = await api.chooseGame();
     if (result && result.ok) setTimeout(updateFolder, 50);
+    updatePlay();
+  });
+  el.pickOpen.addEventListener('click', chooseGame);
+  el.pickLater.addEventListener('click', () => {
+    pickDismissed = true;
+    hidePick();
   });
   el.save.addEventListener('click', () => saveSettings(true));
   el.play.addEventListener('click', () => saveAndPlay());
@@ -659,6 +709,8 @@ function wire() {
   // the sidebar too), while an ordinary value change leaves the controls the user is touching
   // in place.
   api.onState((payload) => {
+    if (payload.loading) return;
+    const first = state.pages.length === 0;
     const before = state.pages.map((page) => page.title).join('\u0000');
     const current = state.pages[pageIndex] ? state.pages[pageIndex].title : null;
     state = { ...state, ...payload };
@@ -666,9 +718,16 @@ function wire() {
     setStatus(payload.status);
     updateFolder();
     updatePlay();
-    if (payload.pages.map((page) => page.title).join('\u0000') !== before) {
+    updatePickError();
+    if (state.gameFound) {
+      hidePick();
+      pickDismissed = true;
+    } else if (!pickDismissed) {
+      showPick();
+    }
+    if (first || payload.pages.map((page) => page.title).join('\u0000') !== before) {
       renderNav();
-      const kept = state.pages.findIndex((page) => page.title === current);
+      const kept = current == null ? 0 : state.pages.findIndex((page) => page.title === current);
       showPage(kept >= 0 ? kept : 0);
     }
     updateDirty();
@@ -683,11 +742,17 @@ async function boot() {
   state = await api.getState();
   values = { ...state.values };
   wire();
-  renderNav();
-  updateFolder();
+  // The shell is on the screen now; the panel itself arrives with the first full state, which the
+  // main process pushes as soon as the game folder and the settings file have been read.
+  if (!state.loading) {
+    renderNav();
+    updateFolder();
+    updatePlay();
+    showPage(0);
+    updatePickError();
+    if (!state.gameFound) showPick();
+  }
   setStatus(state.status);
-  updatePlay();
-  showPage(0);
   // Used by the --shots harness: switch pages without touching any control.
   window.__zeexShowPage = (index) => {
     showPage(index);
@@ -705,6 +770,10 @@ async function boot() {
     return true;
   };
   api.ready();
+  // One mark for the startup report: the frame the panel is first really on the screen.
+  requestAnimationFrame(() => {
+    api.firstPaint(Math.round(performance.timeOrigin + performance.now()));
+  });
 }
 
 boot().catch((error) => {

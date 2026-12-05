@@ -18,8 +18,55 @@ const {
 const { allRows, loadLayout } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
+const gamePicker = require('./game-pick');
 
 const APP_TITLE = 'ZeeX — VI Launcher';
+
+// ---------------------------------------------------------------------------------------
+// Startup timing: one small startup.json per run, beside the launcher's own files. `start` is
+// the process's own start (uptime is measured from it), so a wrapper's unpacking is visible in
+// the gap between the launcher being started and this file's `startedAt`.
+// ---------------------------------------------------------------------------------------
+const STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
+const marks = new Map([['start', STARTED_AT]]);
+const MEASURE = process.argv.includes('--measure');
+let startupWritten = false;
+
+function mark(name, at = Date.now()) {
+  marks.set(name, at);
+}
+
+function writeStartupReport(force = false) {
+  if (startupWritten || !where) return;
+  // The frame is on the screen once both are known: the window's own show() and the renderer's
+  // first frame. Whichever arrives second writes the file (a broken renderer still gets one after
+  // three seconds, from the fallback).
+  if (!force && (!marks.has('shown') || !marks.has('firstPaint'))) return;
+  startupWritten = true;
+  const since = {};
+  for (const [name, at] of marks) since[name] = at - STARTED_AT;
+  const report = {
+    startedAt: STARTED_AT,
+    uptimeAtStartMs: Math.round(STARTED_AT ? process.uptime() * 1000 : 0),
+    marks: Object.fromEntries(marks),
+    sinceStartMs: since,
+    executable: process.execPath,
+    packaged: app.isPackaged,
+    // Which layout the panel was built from, and whether the portable wrapper named a folder: the
+    // only thing keyed to the executable's path.
+    layoutFile,
+    portableDir: process.env.PORTABLE_EXECUTABLE_DIR || null,
+  };
+  const json = `${JSON.stringify(report, null, 2)}\n`;
+  try {
+    fs.writeFileSync(path.join(where.home, 'startup.json'), json, 'utf8');
+  } catch (error) {
+    // a report that cannot be written is no reason to fail a start
+  }
+  process.stdout.write(`startup ${since.firstPaint || 0} ms to first paint ` +
+    `(${JSON.stringify(since)})\n`);
+  if (MEASURE) setTimeout(() => app.quit(), 600);
+}
 const SHOTS_MODE = process.argv.includes('--shots');
 const LAUNCHER_PAGE = {
   title: 'Launcher',
@@ -29,6 +76,7 @@ const LAUNCHER_PAGE = {
 };
 
 let win = null;
+let layoutFile = '';
 let where = null;
 let config = null;
 let layout = null;
@@ -49,6 +97,7 @@ let boundsTimer = null;
 const state = {
   status: { text: 'Ready.', error: false },
   updateStatus: '',
+  pickError: '',
 };
 
 // ---------------------------------------------------------------------------------------
@@ -144,6 +193,37 @@ function refreshGameDir() {
   }
 }
 
+// What the window may draw before the panel work has run: the shell only. The renderer waits for
+// the full state a few milliseconds later, so the window is never held back by the settings file,
+// the game folder or the update check.
+function loadingSnapshot() {
+  return {
+    title: APP_TITLE,
+    loading: true,
+    pages: [],
+    values: {},
+    baseline: {},
+    initial: {},
+    dirty: false,
+    gameDir: '',
+    gameFound: false,
+    engineInstalled: false,
+    pickError: '',
+    settingsPath: where ? where.settingsFile : '',
+    settingsFolder: where ? where.home : '',
+    layoutError: null,
+    layoutNotes: [],
+    launcher: {
+      autoUpdate: config.autoUpdate,
+      developer: config.developer,
+      customCommand: { ...config.customCommand },
+    },
+    update: null,
+    running: false,
+    status: state.status,
+  };
+}
+
 function snapshot() {
   return {
     title: APP_TITLE,
@@ -154,6 +234,8 @@ function snapshot() {
     dirty: isDirty(),
     gameDir,
     gameFound,
+    engineInstalled: gameFound && configStore.hasExe(gameDir),
+    pickError: state.pickError,
     settingsPath: where.settingsFile,
     settingsFolder: where.home,
     layoutError: layout.error,
@@ -242,35 +324,78 @@ function saveSettings() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Launch
+// The game executable
 // ---------------------------------------------------------------------------------------
-async function chooseFolder() {
+// The native picker. Only in a source run (never in the packaged launcher) a queue of paths can
+// stand in for it, so a window test can drive the whole flow headless.
+const TEST_PICKS = !app.isPackaged && process.env.ZEEX_PICK_FILE != null
+  ? process.env.ZEEX_PICK_FILE.split(';')
+  : null;
+let testPick = 0;
+
+async function openGameFileDialog() {
+  if (TEST_PICKS) return TEST_PICKS[testPick++] || '';
   const result = await dialog.showOpenDialog(win, {
-    title: 'Choose the game folder (the one holding ZX.exe)',
-    properties: ['openDirectory'],
+    title: `Select ${configStore.GAME_EXE}`,
+    properties: ['openFile'],
+    filters: [{ name: 'Game executable', extensions: ['exe'] }],
     ...(gameDir ? { defaultPath: gameDir } : {}),
   });
-  if (result.canceled || !result.filePaths.length) return false;
-  const folder = result.filePaths[0];
-  if (!configStore.hasExe(folder)) {
-    setStatus(`That folder has no ${configStore.EXE_NAME}: ${folder}`, true);
-    return false;
-  }
-  config.gameDir = folder;
+  if (result.canceled || !result.filePaths.length) return '';
+  return result.filePaths[0];
+}
+
+// The folder is taken, remembered, and the engine is fetched at once if it is not there yet:
+// a player who has never installed ZX.exe should not have to restart to get it.
+async function adoptGameDir(dir) {
+  config.gameDir = dir;
   try {
     configStore.writeConfig(config);
   } catch (error) {
     setStatus(`Could not remember the folder: ${error.message}`, true);
   }
   try {
-    configStore.writeGameDirFile(folder);
+    configStore.writeGameDirFile(dir);
   } catch (error) {
     setStatus(`Could not record the folder for other tools: ${error.message}`, true);
   }
   refreshGameDir();
-  setStatus(`Game folder: ${gameDir}`);
+  state.pickError = '';
   pushState();
-  return true;
+
+  if (configStore.hasExe(gameDir)) {
+    setStatus(`Game folder: ${gameDir}`);
+    await runUpdateCheck({ quiet: true });
+  } else {
+    setStatus('Downloading the engine…');
+    pushState();
+    await runUpdateCheck({ quiet: true });
+    if (!configStore.hasExe(gameDir)) {
+      setStatus('The engine is not installed yet — Save and play installs it once the ' +
+        'download finishes.', true);
+    }
+  }
+  pushState();
+}
+
+// Asked for by the first-run modal and by the header's link; a refusal reopens the picker.
+async function pickGame() {
+  const picked = await gamePicker.askForGame({
+    openFile: openGameFileDialog,
+    inform: (message) => {
+      state.pickError = message;
+      setStatus(message, true);
+      pushState();
+    },
+  });
+  if (picked.ok) {
+    await adoptGameDir(picked.dir);
+    return { ok: true };
+  }
+  state.pickError = '';
+  setStatus('The game folder is not chosen yet.', false);
+  pushState();
+  return { ok: false, cancelled: true };
 }
 
 function startRunningPoll() {
@@ -317,11 +442,16 @@ async function saveAndPlay(customCommand = null) {
       return { ok: false };
     }
     if (!gameFound) {
-      const chosen = await chooseFolder();
-      if (!chosen) {
-        setStatus(`${configStore.EXE_NAME} is not in a game folder — choose the folder first.`, true);
+      const picked = await pickGame();
+      if (!picked.ok) {
+        setStatus('The game folder is not chosen yet — the engine needs it to start.', true);
         return { ok: false };
       }
+    }
+    if (!configStore.hasExe(gameDir)) {
+      setStatus('The engine is not installed yet — Save and play installs it once the ' +
+        'download finishes.', true);
+      return { ok: false };
     }
 
     const pids = game.gameProcesses(gameDir);
@@ -461,6 +591,38 @@ function scheduleBoundsSave() {
   boundsTimer = setTimeout(rememberBounds, 500);
 }
 
+// Everything the first screen needs, run once the window is on the screen. Until it is done, a
+// `state:get` waits here instead of the window waiting on it.
+let panelReady = false;
+let panelReadyResolve = null;
+const panelWork = new Promise((resolve) => { panelReadyResolve = resolve; });
+
+async function startPanel() {
+  if (panelReady) return;
+  // A layout.json beside the exe overrides the copy shipped inside the app.
+  const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
+  const beside = path.join(exeDir, 'layout.json');
+  const embedded = path.join(__dirname, '..', 'src', 'layout.json');
+  layoutFile = fs.existsSync(beside) ? beside : embedded;
+  layout = loadLayout(layoutFile);
+  refreshGameDir();
+  loadSettings({ keepStatus: true });
+  panelReady = true;
+  panelReadyResolve();
+  mark('panelReady');
+  writeStartupReport();
+  if (homeProblem) {
+    setStatus(homeProblem, true);
+  } else if (importedFile && !gameFound) {
+    // The first thing an upgrading player should read: their picture is here, and Save keeps it.
+    setStatus('Showing the settings of the earlier build; Save writes them to ' +
+      `${where.settingsFile}.`);
+  } else if (!gameFound) {
+    setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
+  }
+  if (win && !win.isDestroyed()) pushState();
+}
+
 function createWindow() {
   const bounds = clampBounds(config.window || {});
   win = new BrowserWindow({
@@ -469,7 +631,9 @@ function createWindow() {
     minHeight: configStore.WINDOW_MIN.height,
     frame: false,
     transparent: true,
-    backgroundColor: '#00000000',
+    // The window's own colour before the page paints: the app's deepest background, so a frame
+    // that arrives before the gradient is dark, never white.
+    backgroundColor: '#04070B',
     resizable: true,
     maximizable: true,
     show: false,
@@ -488,18 +652,27 @@ function createWindow() {
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.on('will-attach-webview', (event) => event.preventDefault());
 
-  win.once('ready-to-show', () => {
+  mark('windowCreated');
+
+  // The window goes up at the first of these two: the document is loaded (its background is in
+  // the CSS, and the window's own colour is the same dark) or its first frame is ready. It is
+  // never held back for the game folder, the settings file or an update check; those start here.
+  let shownWindow = false;
+  const showWindow = (why) => {
+    if (shownWindow) return;
+    shownWindow = true;
+    mark(why);
     win.show();
-    if (homeProblem) {
-      setStatus(homeProblem, true);
-    } else if (importedFile && !gameFound) {
-      // The first thing an upgrading player should read: their picture is here, and Save keeps it.
-      setStatus('Showing the settings of the earlier build; Save writes them to ' +
-        `${where.settingsFile}.`);
-    } else if (!gameFound) {
-      setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
-    }
+    mark('shown');
+    writeStartupReport();
+    setTimeout(() => writeStartupReport(true), 3000);
+    startPanel();
+  };
+  win.webContents.once('did-finish-load', () => {
+    mark('didFinishLoad');
+    showWindow('shownOnLoad');
   });
+  win.once('ready-to-show', () => showWindow('shownOnReady'));
   win.on('resize', scheduleBoundsSave);
   win.on('move', scheduleBoundsSave);
   win.on('maximize', () => win.webContents.send('window:state', { maximized: true }));
@@ -525,7 +698,12 @@ function createWindow() {
 // IPC
 // ---------------------------------------------------------------------------------------
 function registerIpc() {
-  ipcMain.handle('state:get', () => snapshot());
+  ipcMain.handle('state:get', () => (panelReady ? snapshot() : loadingSnapshot()));
+
+  ipcMain.on('window:first-paint', (event, at) => {
+    mark('firstPaint', Number.isFinite(Number(at)) ? Number(at) : Date.now());
+    writeStartupReport();
+  });
 
   ipcMain.on('value:set', (event, { key, value }) => {
     if (!Object.prototype.hasOwnProperty.call(values, key)) return;
@@ -591,10 +769,7 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle('folder:choose', async () => {
-    const changed = await chooseFolder();
-    return { ok: changed };
-  });
+  ipcMain.handle('game:choose', () => pickGame());
 
   ipcMain.on('folder:open', () => {
     const target = gameFound ? gameDir : where.home;
@@ -644,10 +819,10 @@ function registerIpc() {
 
 // ---------------------------------------------------------------------------------------
 // Screenshots (--shots): one PNG per page, then quit. Never launches the game.
-// Developer mode decides which pages exist, so each sandbox home names its own state in
-// launcher.json: with it off the run writes player-general.png (and general-s.png or
-// general-x.png, per DARNER_MENU_CONSOLE in that home) plus launcher.png; with it on the run
-// writes dev-advanced.png. The files are not changed; the game is not started.
+// The sandbox home decides what is shot: with no game folder the run writes first-run.png (the
+// game-executable modal); with developer mode off it writes player-general.png (and general-s.png
+// or general-x.png, per DARNER_MENU_CONSOLE in that home) plus launcher.png; with it on,
+// dev-advanced.png. The files are not changed; the game is not started.
 // ---------------------------------------------------------------------------------------
 async function captureShots() {
   const folder = path.join(app.getAppPath(), 'shots');
@@ -667,6 +842,14 @@ async function captureShots() {
     fs.writeFileSync(path.join(folder, `${name}.png`), image.toPNG());
     process.stdout.write(`shots/${name}.png\n`);
   };
+
+  // A first run is the modal: that is the whole panel until a game folder is chosen.
+  if (!gameFound) {
+    await shoot('first-run', 0);
+    quitting = true;
+    app.quit();
+    return;
+  }
 
   // The Launcher page is the last one: General first, Advanced when it is offered.
   const launcherIndex = visiblePages().length;
@@ -698,37 +881,34 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    mark('whenReady');
     app.setAppUserModelId('com.zeeex.launcher');
+
+    // Only what the window needs to exist runs before it: where its files are. The home is made
+    // first — the move of the earlier build's folder is synchronous and has to happen before any
+    // write (it is one rename, not a scan) — and launcher.json is a kilobyte.
     where = configStore.paths(process.env);
-    // Before anything is written: the earlier build's folder becomes this one (once), or this one
-    // is made. A folder a running game holds is left alone and named in the window instead.
     const home = configStore.ensureHome(process.env);
     homeProblem = home.ok ? '' : home.error;
     if (!home.ok) process.stderr.write(`${home.error}\n`);
     config = configStore.readConfig(process.env);
-    refreshGameDir();
-
-    // A layout.json beside the exe overrides the copy shipped inside the app.
-    const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
-    const beside = path.join(exeDir, 'layout.json');
-    const embedded = path.join(__dirname, '..', 'src', 'layout.json');
-    const layoutFile = fs.existsSync(beside) ? beside : embedded;
-    layout = loadLayout(layoutFile);
-    loadSettings({ keepStatus: true });
 
     registerIpc();
+    mark('preWindowWork');
     createWindow();
 
-    // The renderer says so once its first page is built: capturing before that catches an
-    // empty window, and the first state push would arrive before anything could use it.
+    // Nothing else may stand between the process and the window: the page starts loading above,
+    // and the rest of the startup runs from `shown` (after `ready-to-show` → `show()`), with the
+    // renderer waiting on it rather than the window waiting on the renderer.
     ipcMain.once('renderer:ready', async () => {
       if (SHOTS_MODE) {
         await captureShots();
         return;
       }
       pushState();
+      // Last, and off the paint path: one release check, after the window is up.
       if (config.autoUpdate && gameFound) {
-        setTimeout(() => runUpdateCheck({ quiet: true }), 700);
+        setTimeout(() => runUpdateCheck({ quiet: true }), 0);
       }
     });
   });

@@ -274,6 +274,42 @@ function hasExe(folder) {
   }
 }
 
+// The game the engine runs. The folder is only a game folder while this file is in it; the
+// engine's own ZX.exe may not be there yet (the first play downloads it).
+const GAME_EXE = 'game_scarlett_master.exe';
+
+function hasGame(folder) {
+  try {
+    return !!folder && fs.existsSync(path.join(folder, GAME_EXE));
+  } catch (error) {
+    return false;
+  }
+}
+
+// The game executable the player picked -> the folder it lives in. The name decides: anything
+// else is refused by name, and a file that is no longer there is refused too.
+function gameDirFromExe(file) {
+  const chosen = typeof file === 'string' ? file.trim() : '';
+  if (!chosen) return { ok: false, dir: '', error: 'No file was chosen.' };
+  if (path.basename(chosen).toLowerCase() !== GAME_EXE) {
+    return {
+      ok: false,
+      dir: '',
+      error: `That is not the game executable — the engine runs \`${GAME_EXE}\`.`,
+    };
+  }
+  try {
+    if (!fs.statSync(chosen).isFile()) throw new Error('not a file');
+  } catch (error) {
+    return {
+      ok: false,
+      dir: '',
+      error: `That file is not there any more — choose \`${GAME_EXE}\` again.`,
+    };
+  }
+  return { ok: true, dir: path.dirname(chosen), error: '' };
+}
+
 // config -> %LOCALAPPDATA%\darner\game-dir.txt -> the pre-this-build folder's copy (its
 // launcher.json, game-dir.txt and legacy panel.ini) -> nothing (picker).
 function resolveGameDir(config, env = process.env) {
@@ -287,7 +323,7 @@ function resolveGameDir(config, env = process.env) {
   ];
   for (const candidate of candidates) {
     if (!candidate) continue;
-    if (hasExe(candidate)) return { dir: candidate.replace(/[\\/]+$/, ''), found: true };
+    if (hasGame(candidate)) return { dir: candidate.replace(/[\\/]+$/, ''), found: true };
   }
   return { dir: '', found: false };
 }
@@ -295,6 +331,7 @@ function resolveGameDir(config, env = process.env) {
 module.exports = {
   DUMP_DIR,
   EXE_NAME,
+  GAME_EXE,
   ensureHome,
   ensuredHome,
   NEW_NAME,
@@ -302,7 +339,9 @@ module.exports = {
   WINDOW_DEFAULT,
   WINDOW_MIN,
   defaultConfig,
+  gameDirFromExe,
   hasExe,
+  hasGame,
   legacySettingsCandidates,
   normalizeConfig,
   paths,

@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('zeex', {
   ready: () => ipcRenderer.send('renderer:ready'),
+  firstPaint: (at) => ipcRenderer.send('window:first-paint', at),
   getState: () => ipcRenderer.invoke('state:get'),
   setValue: (key, value) => ipcRenderer.send('value:set', { key, value }),
   save: () => ipcRenderer.invoke('settings:save'),
@@ -13,7 +14,7 @@ contextBridge.exposeInMainWorld('zeex', {
   setAutoUpdate: (enabled) => ipcRenderer.invoke('launcher:set-auto-update', enabled),
   setDeveloper: (enabled) => ipcRenderer.invoke('launcher:set-developer', enabled),
   setCustomCommand: (payload) => ipcRenderer.invoke('launcher:set-custom', payload),
-  chooseFolder: () => ipcRenderer.invoke('folder:choose'),
+  chooseGame: () => ipcRenderer.invoke('game:choose'),
   openGameFolder: () => ipcRenderer.send('folder:open'),
   openLogs: () => ipcRenderer.send('logs:open'),
   minimize: () => ipcRenderer.send('window:minimize'),
