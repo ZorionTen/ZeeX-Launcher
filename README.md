@@ -115,6 +115,28 @@ sees the game, and closing the launcher does not close it. The launcher must not
 hidden: a hidden start (`windowsHide`) passes the hidden state on to the game's own window, which
 then never appears.
 
+## Updates
+
+The launcher updates itself (installed build only): a few seconds after the window appears it
+asks GitHub for the newest release of `ZorionTen/ZeeX-Launcher`, never blocking the window. When
+one is newer, the **Launcher** item in the sidebar shows a small `UPDATE` badge and the
+**DETAILS** card on that page shows the running version, the newest one, and an **Update**
+button. The download starts only when that button is pressed; once it is done the badge reads
+`RESTART`, and **Restart to update** (or closing the launcher) installs it and starts the new
+version. **Check again** asks on demand.
+
+The **portable** build has no installer to run, so it does not update itself: the same card asks
+the GitHub API what the newest tag is and its button opens the release page. Download the new
+portable by hand.
+
+The version shown in the card (`ZeeX Launcher 1.0.4`) is `app.getVersion()`, so a stale install is
+visible at a glance. The engine's own check (`ZX.exe`) is separate and unchanged.
+
+**One-time step:** a launcher older than 1.0.4 has no self-updater. Install
+`ZeeX-Launcher-Setup-1.0.4.exe` by hand once; from then on the card keeps it current. Each
+release must publish `latest.yml` next to the setup exe (`npm run dist` writes it) — without it
+the updater cannot see the version.
+
 ## Developer mode
 
 The Launcher page's **STARTUP** card has a **Developer mode** switch, off by default and saved in

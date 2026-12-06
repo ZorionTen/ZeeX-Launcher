@@ -20,6 +20,7 @@ const updater = require('./updater');
 const game = require('./game');
 const gamePicker = require('./game-pick');
 const { afterRendererReady } = require('./startup');
+const selfUpdate = require('./self-update');
 
 const APP_TITLE = 'ZeeX — VI Launcher';
 
@@ -87,6 +88,11 @@ let baseline = {};
 let initial = {};
 let gameDir = '';
 let gameFound = false;
+// The launcher's own updates: electron-updater for an installed build, the GitHub API for the
+// portable (it has no installer to run) and for a source run.
+const PORTABLE = selfUpdate.isPortable(process.env);
+let selfUpdater = null;
+let selfUpdateTimer = null;
 let homeProblem = '';
 let importedFile = '';
 let running = false;
@@ -238,6 +244,7 @@ function snapshot() {
     gameFound,
     engineInstalled: gameFound && configStore.hasExe(gameDir),
     pickError: state.pickError,
+    selfUpdate: selfUpdater ? selfUpdater.snapshot() : null,
     settingsPath: where.settingsFile,
     settingsFolder: where.home,
     layoutError: layout.error,
@@ -650,6 +657,14 @@ async function startPanel() {
     setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
   }
   if (win && !win.isDestroyed()) pushState();
+  // The launcher's own update check: a few seconds after the window is up, and never in the way
+  // of the first paint. Screenshots never reach for the network.
+  if (!SHOTS_MODE && selfUpdater && !selfUpdateTimer) {
+    selfUpdateTimer = setTimeout(() => {
+      selfUpdateTimer = null;
+      selfUpdater.check().catch(() => {});
+    }, 3000);
+  }
   // An engine staged by an earlier run (the launcher was closed before it could be swapped in)
   // is installed now, so the first start after the download can play.
   if (gameFound && !configStore.hasExe(gameDir)) installStagedEngine().catch(() => {});
@@ -803,6 +818,20 @@ function registerIpc() {
 
   ipcMain.handle('game:choose', () => pickGame());
 
+  // The launcher's own update, on demand from the Launcher page.
+  ipcMain.handle('self:check', async () => {
+    const snapshot = await selfUpdater.check();
+    return { ok: snapshot.phase !== 'error', state: snapshot };
+  });
+  ipcMain.handle('self:download', async () => {
+    const snapshot = await selfUpdater.download();
+    return { ok: snapshot.phase !== 'error', state: snapshot };
+  });
+  ipcMain.handle('self:install', () => ({ ok: selfUpdater.install() }));
+  ipcMain.on('self:open', () => {
+    shell.openExternal(selfUpdater.snapshot().releaseUrl).catch(() => {});
+  });
+
   ipcMain.on('folder:open', () => {
     const target = gameFound ? gameDir : where.home;
     shell.openPath(target).then((error) => {
@@ -924,6 +953,31 @@ if (!gotLock) {
     homeProblem = home.ok ? '' : home.error;
     if (!home.ok) process.stderr.write(`${home.error}\n`);
     config = configStore.readConfig(process.env);
+
+    // The launcher's own updates: electron-updater where it can run (the installed build), the
+    // public GitHub API otherwise. ZEEX_UPDATE_FEED points the download feed somewhere else
+    // (a mirror, or a local feed in a test).
+    let autoUpdater = null;
+    if (app.isPackaged && !PORTABLE) {
+      ({ autoUpdater } = require('electron-updater'));
+      if (process.env.ZEEX_UPDATE_FEED) {
+        autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ZEEX_UPDATE_FEED });
+      }
+    }
+    selfUpdater = selfUpdate.createSelfUpdate({
+      appVersion: app.getVersion(),
+      portable: PORTABLE,
+      autoUpdater,
+      onChange: (snapshot) => {
+        if (win && !win.isDestroyed()) pushState();
+        if (snapshot.phase === 'downloaded' && snapshot.latest) {
+          setStatus(`Update ${snapshot.latest} downloaded — it installs when you close the launcher.`);
+        } else if (snapshot.phase === 'error' && snapshot.error) {
+          setStatus(`Update check failed: ${snapshot.error}`, true);
+        }
+      },
+    });
+    selfUpdater.init();
 
     registerIpc();
     mark('preWindowWork');

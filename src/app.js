@@ -49,6 +49,7 @@ let values = {};
 let pageIndex = 0;
 let commandInput = null;
 let pickDismissed = false;
+let lastSelfKey = '';
 
 const isKeep = (token) => typeof token === 'string' && token.startsWith(KEEP_PREFIX);
 const keepValue = (token) => (isKeep(token) ? token.slice(KEEP_PREFIX.length) : token);
@@ -240,6 +241,13 @@ function renderNav() {
     const label = document.createElement('span');
     label.textContent = page.title;
     button.appendChild(label);
+    if (page.launcher) {
+      const badge = document.createElement('span');
+      badge.className = 'nav-badge';
+      badge.dataset.badge = 'launcher';
+      badge.hidden = true;
+      button.appendChild(badge);
+    }
     button.addEventListener('click', () => showPage(index));
     el.nav.appendChild(button);
   });
@@ -255,7 +263,25 @@ function renderNav() {
     const fallbackLabel = document.createElement('span');
     fallbackLabel.textContent = 'Launcher';
     launcher.appendChild(fallbackLabel);
+    const badge = document.createElement('span');
+    badge.className = 'nav-badge';
+    badge.dataset.badge = 'launcher';
+    badge.hidden = true;
+    launcher.appendChild(badge);
     el.nav.appendChild(launcher);
+  }
+  updateBadges();
+}
+
+// A small accent dot and the word: UPDATE while there is one, RESTART once it is downloaded.
+function updateBadges() {
+  const self = state && state.selfUpdate;
+  const text = self && self.phase === 'downloaded' ? 'RESTART'
+    : self && self.phase === 'available' ? 'UPDATE'
+      : '';
+  for (const badge of el.nav.querySelectorAll('[data-badge="launcher"]')) {
+    badge.textContent = text;
+    badge.hidden = text === '';
   }
 }
 
@@ -549,11 +575,105 @@ function renderLauncherPage() {
   ));
 
   el.content.appendChild(built.section);
+  renderDetailsCard();
   // The custom launch command is a developer affordance: nothing on a player's panel runs a
   // command line in place of ZX.exe.
   if (state.launcher.developer) renderCommandCard();
   else commandInput = null;
   renderLinks();
+}
+
+// The launcher's own version and update, beside the engine's (which is what STARTUP and Play
+// are about). A stale install is visible at a glance here.
+function renderDetailsCard() {
+  const self = state.selfUpdate || {
+    version: '', latest: '', phase: 'idle', error: '', portable: false, canSelfUpdate: false,
+  };
+  const built = card('DETAILS');
+  const versionRow = document.createElement('div');
+  versionRow.className = 'row';
+  versionRow.appendChild(rowText({ label: 'ZeeX Launcher', note: '' }));
+  const versionValue = document.createElement('div');
+  versionValue.className = 'row-control';
+  const versionText = document.createElement('span');
+  versionText.className = 'version-value';
+  versionText.id = 'launcherVersion';
+  versionText.textContent = self.version || '—';
+  versionValue.appendChild(versionText);
+  versionRow.appendChild(versionValue);
+  built.rowsBox.appendChild(versionRow);
+
+  const latestRow = document.createElement('div');
+  latestRow.className = 'row';
+  latestRow.appendChild(rowText({ label: 'Latest', note: '' }));
+  const latestValue = document.createElement('div');
+  latestValue.className = 'row-control';
+  const latestText = document.createElement('span');
+  latestText.className = 'version-value';
+  latestText.id = 'latestVersion';
+  latestText.textContent = self.phase === 'checking' ? 'checking…'
+    : self.latest ? (self.phase === 'available' || self.phase === 'downloaded' ? self.latest : 'up to date')
+      : '—';
+  latestValue.appendChild(latestText);
+  latestRow.appendChild(latestValue);
+  built.rowsBox.appendChild(latestRow);
+
+  const statusRow = document.createElement('div');
+  statusRow.className = 'row stack';
+  const statusText = document.createElement('div');
+  statusText.className = 'row-note details-status';
+  statusText.id = 'selfUpdateStatus';
+  statusText.textContent = selfUpdateLine(self);
+  statusRow.appendChild(statusText);
+  built.rowsBox.appendChild(statusRow);
+
+  const actions = document.createElement('div');
+  actions.className = 'details-actions';
+  if (self.canSelfUpdate && self.phase === 'downloaded') {
+    actions.appendChild(detailButton('Restart to update', 'primary', () => api.installSelfUpdate()));
+  } else if (self.canSelfUpdate && self.phase === 'available') {
+    actions.appendChild(detailButton('Update', 'primary', () => api.downloadSelfUpdate()));
+  } else if (!self.canSelfUpdate && self.phase === 'available') {
+    actions.appendChild(detailButton('Download update', 'primary', () => api.openReleasePage()));
+  }
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'link-button';
+  again.textContent = 'Check again';
+  again.addEventListener('click', () => api.checkSelfUpdate());
+  actions.appendChild(again);
+  built.rowsBox.appendChild(actions);
+
+  el.content.appendChild(built.section);
+}
+
+function detailButton(label, style, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `btn compact ${style}`;
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+// What the card says under Latest: the same words the footer uses.
+function selfUpdateLine(self) {
+  if (self.portable) {
+    if (self.phase === 'available') return `The portable does not update itself; download ${self.latest}.`;
+    if (self.phase === 'error') {
+      return `The portable does not update itself; download the new one. (${self.error})`;
+    }
+    return 'The portable does not update itself; download the new one.';
+  }
+  if (!self.canSelfUpdate) return 'This build does not update itself; download the new one.';
+  if (self.phase === 'checking') return 'Checking for a newer launcher…';
+  if (self.phase === 'available') return `Update ${self.latest} is available.`;
+  if (self.phase === 'downloading') return `Downloading update ${self.latest}… ${self.progress || 0}%`;
+  if (self.phase === 'downloaded') {
+    return `Update ${self.latest} downloaded — it installs when you close the launcher.`;
+  }
+  if (self.phase === 'error') return `Update check failed: ${self.error || 'unknown error'}`;
+  return self.latest ? 'Up to date.' : 'No check has run yet.';
 }
 
 function renderCommandCard() {
@@ -735,6 +855,16 @@ function wire() {
       showPage(kept >= 0 ? kept : 0);
     }
     updateDirty();
+    updateBadges();
+    // The DETAILS card follows the update as it is checked, downloaded and installed.
+    const selfKey = state.selfUpdate
+      ? `${state.selfUpdate.phase}|${state.selfUpdate.latest}|${state.selfUpdate.progress}`
+      : '';
+    if (selfKey !== lastSelfKey) {
+      lastSelfKey = selfKey;
+      const page = state.pages[pageIndex];
+      if (page && page.launcher) renderPage();
+    }
   });
   api.onCloseRequest(() => openCloseModal());
   api.onWindowState((payload) => {
@@ -749,6 +879,9 @@ async function boot() {
   // The shell is on the screen now; the panel itself arrives with the first full state, which the
   // main process pushes as soon as the game folder and the settings file have been read.
   if (!state.loading) {
+    lastSelfKey = state.selfUpdate
+      ? `${state.selfUpdate.phase}|${state.selfUpdate.latest}|${state.selfUpdate.progress}`
+      : '';
     renderNav();
     updateFolder();
     updatePlay();

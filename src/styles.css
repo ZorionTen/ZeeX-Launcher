@@ -218,6 +218,35 @@ body.maximized .frame {
   transition: background 130ms ease, color 130ms ease;
 }
 
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 7px 2px 6px;
+  border-radius: 999px;
+  background: rgba(34, 184, 255, 0.14);
+  border: 1px solid rgba(34, 184, 255, 0.35);
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+
+.nav-badge[hidden] {
+  display: none;
+}
+
+.nav-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(34, 184, 255, 0.8);
+}
+
 .nav-item svg {
   width: 16px;
   height: 16px;
@@ -510,6 +539,23 @@ body.maximized .frame {
   font-style: italic;
   color: var(--muted);
   line-height: 1.55;
+}
+
+.version-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.details-status {
+  padding: 0 2px 2px;
+}
+
+.details-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 2px 2px;
 }
 
 .card-rows {
