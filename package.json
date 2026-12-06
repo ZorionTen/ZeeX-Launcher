@@ -1,6 +1,6 @@
 {
   "name": "zeex-launcher",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "ZeeX - VI Launcher: pre-flight settings panel for the game",
   "main": "electron/main.js",
@@ -62,6 +62,11 @@
       "artifactName": "ZeeX-Launcher-Setup-${version}.${ext}",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico"
-    }
+    },
+    "compression": "store",
+    "asar": true,
+    "electronLanguages": [
+      "en-US"
+    ]
   }
 }

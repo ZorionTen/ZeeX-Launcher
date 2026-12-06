@@ -8,13 +8,18 @@ them.
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.2.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** |
-| `ZLauncher.exe` | Portable: no install, runs from anywhere. It unpacks itself to `%TEMP%` on **every** start, which is where the time goes. | **~5 s** |
+| `ZeeX-Launcher-Setup-1.0.3.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
 Both write the same files — `<home>\launcher.json` and the engine's `darner-settings.txt` — and
 neither keeps anything beside the executable. A `layout.json` next to `ZLauncher.exe` overrides
 the embedded panel for the portable build; the installed build uses the copy inside its `app.asar`
 (its install folder has no `layout.json`).
+
+The portable is much bigger than the installer (300 MB against 96 MB): the unpack is what costs
+time, and an uncompressed payload is copied rather than decompressed. Extracting the unpacked
+folder once by hand (and launching from there) is the fastest no-install route (~0.25 s), but it
+is not shipped as a download.
 
 ## Where it writes
 
@@ -104,9 +109,11 @@ own — a `DARNER_HOME` in the environment would tell it the folder was chosen a
 `DARNER_PIPELINE_WORKERS=2` keeps two shader builds running at a time: the engine's default
 (eight) reset the graphics driver once.
 
-The game is started without a console window: it is a console-subsystem program, so the child is
-spawned hidden rather than detached (detached gives it a console of its own, which no hide flag
-suppresses). Closing the launcher does not close the game.
+The game is started detached, with `DARNER_NO_CONSOLE=1` in its environment: the engine closes the
+console window that a detached start gives it before it makes any window of its own, so the player
+sees the game, and closing the launcher does not close it. The launcher must not spawn the game
+hidden: a hidden start (`windowsHide`) passes the hidden state on to the game's own window, which
+then never appears.
 
 ## Developer mode
 

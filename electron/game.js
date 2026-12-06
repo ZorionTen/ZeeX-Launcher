@@ -166,25 +166,30 @@ async function waitForNoGame(gameDir, seconds) {
 
 // Custom command: cmd.exe /c <text> in the game folder. Otherwise ZX.exe play, with the
 // switches below.
-// The child's environment is left alone but for one switch: the engine finds its own home
+// The child's environment is left alone but for two switches: the engine finds its own home
 // (%LOCALAPPDATA%\darner) and its own NVIDIA files, and runs its own carry-over from the
 // earlier build's folder. Setting DARNER_HOME here would read as "the player chose this folder"
 // and skip that carry-over, losing their picture settings; the launcher only honours a
 // DARNER_HOME the player set. Two pipeline workers: two shader builds at a time, because the
 // driver was reset once with the eight the engine picks by default.
+//
+// DARNER_NO_CONSOLE=1: the start is detached (a console program started hidden would pass the
+// hidden window state on to the game's own window, which then never appears), and the engine
+// closes the console window that detachment gives it before it makes any window of its own.
 const PIPELINE_WORKERS = 'DARNER_PIPELINE_WORKERS=2';
 
 function engineEnv() {
-  return { DARNER_UPDATE_CHECK: '0' };
+  return { DARNER_UPDATE_CHECK: '0', DARNER_NO_CONSOLE: '1' };
 }
 
 // What is started, without starting it: the test drives this, launchGame runs it.
 //
-// Not detached: on Windows that flag means DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, which
-// gives a console-subsystem child (ZX.exe is one) a console window of its own — an empty black
-// window for the whole load — and windowsHide is not honoured in that mode. A child is not killed
-// with its parent on Windows (no job object is made here), so the game still outlives the
-// launcher; `unref()` only lets the launcher exit without waiting.
+// Detached, and not hidden: Windows maps detached to DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+// which gives the console-subsystem child a console of its own (closed by the engine, see
+// DARNER_NO_CONSOLE above). `windowsHide` must stay off: it is STARTF_USESHOWWINDOW with
+// SW_HIDE, which the game's own top-level window inherits — the game then runs with no window at
+// all. Detached also keeps the game out of the launcher's process group, so closing the launcher
+// does not close it.
 function launchSpec({ gameDir, customCommand, env = process.env }) {
   const command = customCommand && customCommand.enabled ? String(customCommand.command || '').trim() : '';
   return {
@@ -193,8 +198,8 @@ function launchSpec({ gameDir, customCommand, env = process.env }) {
     cwd: gameDir,
     env: { ...env, ...engineEnv() },
     kind: command ? 'command' : 'game',
-    detached: false,
-    windowsHide: true,
+    detached: true,
+    windowsHide: false,
     stdio: 'ignore',
   };
 }

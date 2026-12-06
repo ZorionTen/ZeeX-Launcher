@@ -3,6 +3,8 @@
 // Renderer: builds every page from layout.json, keeps the chosen values locally, and
 // asks the main process to read/write the settings file. No framework, no bundler.
 
+import { hasUnsavedChanges } from './dirty.mjs';
+
 const api = window.zeex;
 const KEEP_PREFIX = '\u0001';
 
@@ -151,10 +153,12 @@ function visibleKeys() {
   return keys;
 }
 
+// The Save button follows exactly what a save would write: off while the panel matches the file,
+// on while anything visible differs, and off again once a save has written it.
 function updateDirty() {
-  const changed = trackedRows().some((row) =>
-    isRowVisible(row) && values[row.key] !== state.baseline[row.key]);
+  const changed = hasUnsavedChanges(trackedRows(), values, state.baseline || {}, isRowVisible);
   el.dirtyText.hidden = !changed;
+  el.save.disabled = !changed;
 }
 
 function setStatus(status) {
