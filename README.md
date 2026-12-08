@@ -194,10 +194,10 @@ portable by hand.
 The version shown in the card (`ZeeX Launcher 1.0.10`) is `app.getVersion()`, so a stale install
 is visible at a glance. The engine's own check is separate.
 
-The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named
+The engine check looks at the latest release of `ZorionTen/ZeeX` and expects an asset named
 `ZX.exe`. It downloads to `<game>\zx\ZX.exe.new`; the next play swaps it in, keeping the previous
 build as `zx\ZX.exe.bak`. A hand-staged `zx\ZX-pending.exe` is installed the same way on the next
-launch. The repository constant lives in `electron/updater.js`. `ZorionTen/StarX` is public, so
+launch. The repository constant lives in `electron/updater.js`. `ZorionTen/ZeeX` is public, so
 no token is required; one can still be given in `gh-token.txt` or `ZEEx_GH_TOKEN` for a
 rate-limited network.
 

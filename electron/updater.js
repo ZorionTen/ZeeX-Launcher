@@ -8,10 +8,10 @@ const crypto = require('node:crypto');
 
 const { engineExe, stagedExe } = require('./config');
 
-// The game repository. GitHub redirects here if the repository is renamed. It is private, so
-// the check only sees releases with a token: gh-token.txt in the settings folder, or
-// ZEEx_GH_TOKEN in the environment.
-const REPO = 'ZorionTen/StarX';
+// The engine repository. GitHub redirects here if it is renamed. It is public, so the check
+// needs no token; one can still be given in gh-token.txt or ZEEx_GH_TOKEN to lift the
+// anonymous rate limit.
+const REPO = 'ZorionTen/ZeeX';
 const ASSET_NAME = 'ZX.exe';
 const ENDPOINT = `https://api.github.com/repos/${REPO}/releases/latest`;
 
