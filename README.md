@@ -9,7 +9,7 @@ rows are **launcher state** in `launcher.json`, applied as `LARP_*` environment 
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.7.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZeeX-Launcher-Setup-1.0.9.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
 Both write the same file — `<home>\launcher.json` — and neither keeps anything beside the
@@ -111,6 +111,30 @@ launcher does not close it.
 A custom launch command (developer mode) runs `cmd.exe /c <text>` in the game folder instead of
 the `zx\ZX.exe` line, with the same environment.
 
+## GPU setup (NVIDIA)
+
+NVIDIA's driver keeps each application's compiled pipelines in a 512 MiB shader heap by default;
+the title can exhaust it and lose the GPU with `0x887A0005` after a few minutes. The fix is the
+per-application profile **Larp (shader heap)** at 1024 MiB. The profile is keyed by executable
+**name**, and the engine's name changes (`larp.exe`, `ZX-larp.exe`, `ZX.exe`), so the launcher
+checks and repairs it — the player is never asked to run an admin command.
+
+- **Check (no admin):** on each start, and after an engine install or update, the launcher runs
+  `<game>\zx\ZX.exe nv-profile` and reads the `ZX.exe` line. It looks for
+  `profile "Larp (shader heap)", shader heap 1024 MiB` (or larger, e.g. 2048).
+- **Fix (one UAC prompt):** when `ZX.exe` is not covered at 1024 MiB, the launcher runs once
+  `<game>\zx\ZX.exe nv-profile --mb 1024 --exe larp.exe --exe ZX-larp.exe` elevated via
+  PowerShell `Start-Process -Verb RunAs`, then re-runs the query to confirm. The engine adds its
+  own current name (`ZX.exe`) to the profile, so the check covers all three names.
+- **Declining** the prompt is not an error: the launcher says **“GPU setup skipped — the game may
+  crash after a few minutes”** and Play still works. The automatic elevation happens at most once
+  per session; the **Set up** button retries on the player's press. Play never waits for the
+  prompt: the check/fix runs in the background, the DETAILS row reads “waiting for the admin
+  prompt…”, and the launch goes ahead.
+- **Where it shows:** the **DETAILS** card has a **GPU shader heap** row — `1024 MiB (set)`,
+  `not set — Set up`, or `skipped`. On a non-Windows system or a PC without an NVIDIA driver it
+  reads `not needed` and nothing is queried or elevated.
+
 ## The rows
 
 The player's page is General:
@@ -164,7 +188,7 @@ The **portable** build has no installer to run, so it does not update itself: th
 the GitHub API what the newest tag is and its button opens the release page. Download the new
 portable by hand.
 
-The version shown in the card (`ZeeX Launcher 1.0.7`) is `app.getVersion()`, so a stale install
+The version shown in the card (`ZeeX Launcher 1.0.9`) is `app.getVersion()`, so a stale install
 is visible at a glance. The engine's own check is separate.
 
 The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named

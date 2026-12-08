@@ -39,6 +39,10 @@ game with its window hidden, and a missing `latest.yml` broke self-update for a 
   silently pins nothing. Keep `layout.json` the single source of tabs, rows, labels and choices.
 - **The engine lives in `<game>\zx\`**, never beside the title: the game ships an old
   `msvcp140.dll` and Windows resolves a DLL from the executable's own folder first.
+- **Never ask the player to run an admin command.** The launcher checks NVIDIA's shader-heap
+  profile with the engine's non-elevated `nv-profile`, and runs the one elevated
+  `nv-profile --mb 1024 …` itself through `Start-Process -Verb RunAs` (once per session;
+  declining leaves Play working).
 - **The launcher updates itself** (`electron-updater`, NSIS); every release must publish
   `latest.yml` next to the setup exe, or the check cannot see it.
 - The portable does not self-update; its button opens the release page.

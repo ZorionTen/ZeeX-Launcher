@@ -547,6 +547,14 @@ body.maximized .frame {
   color: var(--text);
 }
 
+.gpu-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .details-status {
   padding: 0 2px 2px;
 }

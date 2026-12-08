@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('zeex', {
   installSelfUpdate: () => ipcRenderer.invoke('self:install'),
   openReleasePage: () => ipcRenderer.send('self:open'),
   chooseGame: () => ipcRenderer.invoke('game:choose'),
+  setupGpu: () => ipcRenderer.invoke('gpu:setup'),
   openGameFolder: () => ipcRenderer.send('folder:open'),
   openLogs: () => ipcRenderer.send('logs:open'),
   minimize: () => ipcRenderer.send('window:minimize'),

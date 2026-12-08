@@ -555,6 +555,60 @@ function renderLauncherPage() {
   renderLinks();
 }
 
+// What the DETAILS card depends on: the launcher's update phase and the GPU row.
+function detailKey(payload) {
+  const self = payload && payload.selfUpdate;
+  const gpu = (payload && payload.gpu) || {};
+  const selfKey = self ? `${self.phase}|${self.latest}|${self.progress}` : '';
+  return `${selfKey}|gpu:${gpu.phase || ''}|${gpu.mb || ''}|${gpu.detail || ''}`;
+}
+
+// The GPU row: NVIDIA's per-application shader heap. "Set up" is the only way the player ever
+// sees an admin prompt, and declining it leaves Play working.
+function gpuText(gpu) {
+  switch (gpu.phase) {
+    case 'set': return `${gpu.mb || 1024} MiB (set)`;
+    case 'not-needed': return 'not needed';
+    case 'checking': return 'checking…';
+    case 'setting': return 'waiting for the admin prompt…';
+    case 'skipped': return 'skipped — the game may crash after a few minutes';
+    case 'missing': return 'not set —';
+    case 'error': return gpu.detail ? `not set — ${gpu.detail}` : 'not set —';
+    default: return gpu.detail || '—';
+  }
+}
+
+function gpuRow(gpu) {
+  const info = gpu || {};
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.appendChild(rowText({ label: 'GPU shader heap', note: '' }));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  const wrap = document.createElement('div');
+  wrap.className = 'gpu-value';
+  const value = document.createElement('span');
+  value.className = 'version-value';
+  value.id = 'gpuHeapValue';
+  value.textContent = gpuText(info);
+  wrap.appendChild(value);
+  if (info.canSetup && info.phase !== 'setting') {
+    const button = detailButton('Set up', 'outline', async () => {
+      el.statusText.textContent = 'Waiting for the admin prompt…';
+      const result = await api.setupGpu();
+      if (result && !result.ok) {
+        el.statusText.textContent = result.state && result.state.phase === 'skipped'
+          ? 'GPU setup skipped — the game may crash after a few minutes.'
+          : 'GPU setup did not complete.';
+      }
+    });
+    wrap.appendChild(button);
+  }
+  control.appendChild(wrap);
+  row.appendChild(control);
+  return row;
+}
+
 // The launcher's own version and update, beside the engine's (which is what STARTUP and Play
 // are about). A stale install is visible at a glance here.
 function renderDetailsCard() {
@@ -589,6 +643,8 @@ function renderDetailsCard() {
   latestValue.appendChild(latestText);
   latestRow.appendChild(latestValue);
   built.rowsBox.appendChild(latestRow);
+
+  built.rowsBox.appendChild(gpuRow(state.gpu));
 
   const statusRow = document.createElement('div');
   statusRow.className = 'row stack';
@@ -828,12 +884,10 @@ function wire() {
     }
     updateDirty();
     updateBadges();
-    // The DETAILS card follows the update as it is checked, downloaded and installed.
-    const selfKey = state.selfUpdate
-      ? `${state.selfUpdate.phase}|${state.selfUpdate.latest}|${state.selfUpdate.progress}`
-      : '';
-    if (selfKey !== lastSelfKey) {
-      lastSelfKey = selfKey;
+    // The DETAILS card follows the update and the GPU row as they change.
+    const key = detailKey(state);
+    if (key !== lastSelfKey) {
+      lastSelfKey = key;
       const page = state.pages[pageIndex];
       if (page && page.launcher) renderPage();
     }
@@ -851,9 +905,7 @@ async function boot() {
   // The shell is on the screen now; the panel itself arrives with the first full state, which the
   // main process pushes as soon as the game folder and launcher.json have been read.
   if (!state.loading) {
-    lastSelfKey = state.selfUpdate
-      ? `${state.selfUpdate.phase}|${state.selfUpdate.latest}|${state.selfUpdate.progress}`
-      : '';
+    lastSelfKey = detailKey(state);
     renderNav();
     updateFolder();
     updatePlay();

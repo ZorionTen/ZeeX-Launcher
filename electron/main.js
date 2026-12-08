@@ -9,6 +9,7 @@ const { isRowVisible, loadLayout, allRows } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
 const gamePicker = require('./game-pick');
+const { beginCheck, createGpuSetup } = require('./gpu');
 const { afterRendererReady } = require('./startup');
 const selfUpdate = require('./self-update');
 
@@ -98,6 +99,14 @@ const state = {
   updateStatus: '',
   pickError: '',
 };
+
+// NVIDIA's shader heap: checked when the panel is up and after an engine install. The one
+// automatic elevation per session lives inside this object; its state is pushed to the card.
+const gpuSetup = createGpuSetup({
+  onState: () => {
+    if (win && !win.isDestroyed()) pushState();
+  },
+});
 
 // ---------------------------------------------------------------------------------------
 // Startup state
@@ -194,6 +203,7 @@ function loadingSnapshot() {
     },
     update: null,
     running: false,
+    gpu: gpuSetup.snapshot(),
     status: state.status,
   };
 }
@@ -223,6 +233,7 @@ function snapshot() {
     },
     update: config.update,
     running,
+    gpu: gpuSetup.snapshot(),
     status: state.status,
   };
 }
@@ -346,6 +357,8 @@ async function installStagedEngine() {
   if (!configStore.hasExe(gameDir)) return false;
   state.pickError = '';
   setStatus('The engine was installed; Save and play starts it.');
+  // A new/renamed engine can be missing from the driver's profile: check again (no admin).
+  gpuSetup.check({ engine: configStore.engineExe(gameDir) }).catch(() => {});
   pushState();
   return true;
 }
@@ -459,6 +472,11 @@ async function saveAndPlay(customCommand = null) {
         : `Could not install the staged ${configStore.EXE_NAME}: ${error.message}`, true);
       return { ok: false };
     }
+
+    // A swapped-in engine may not be named by the driver's profile yet. Start the check/fix
+    // without awaiting it: a UAC prompt must never hold the launch. The DETAILS row says
+    // "waiting for the admin prompt" while it runs.
+    beginCheck(gpuSetup, configStore.engineExe(gameDir));
 
     const saved = saveSettings();
     if (!saved.ok) {
@@ -619,6 +637,11 @@ async function startPanel() {
     setStatus('The game folder is not chosen yet — choose the folder first.', true);
   }
   if (win && !win.isDestroyed()) pushState();
+  // NVIDIA shader heap: a read-only query, then the one automatic elevation if it is missing.
+  // With no engine yet this still settles the row ("the engine is not installed", or not needed).
+  gpuSetup.check({
+    engine: gameFound && configStore.hasExe(gameDir) ? configStore.engineExe(gameDir) : '',
+  }).catch(() => {});
   // The launcher's own update check: a few seconds after the window is up, and never in the way
   // of the first paint. Screenshots never reach for the network.
   if (!SHOTS_MODE && selfUpdater && !selfUpdateTimer) {
@@ -779,6 +802,19 @@ function registerIpc() {
   });
 
   ipcMain.handle('game:choose', () => pickGame());
+
+  // The DETAILS card's Set up button: the same elevated step, on the player's press.
+  ipcMain.handle('gpu:setup', async () => {
+    const result = await gpuSetup.fix();
+    const ok = result.phase === 'set';
+    setStatus(ok
+      ? 'GPU shader heap is set.'
+      : result.phase === 'skipped'
+        ? 'GPU setup skipped — the game may crash after a few minutes.'
+        : `GPU setup failed: ${result.detail || 'unknown error'}`, !ok);
+    pushState();
+    return { ok, state: result };
+  });
 
   // The launcher's own update, on demand from the Launcher page.
   ipcMain.handle('self:check', async () => {
