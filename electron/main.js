@@ -881,7 +881,8 @@ function registerIpc() {
 // The sandbox home decides what is shot: with no game folder the run writes first-run.png (the
 // game-executable modal); with developer mode off it writes player-general.png (and general-s.png
 // or general-x.png, per the console profile that home stores) plus launcher.png; with it on,
-// dev-advanced.png. Nothing is changed; the game is not started.
+// dev-advanced.png. It also writes sidebar-version.png, sidebar-update.png and
+// sidebar-restart.png from the sidebar. Nothing is changed; the game is not started.
 // ---------------------------------------------------------------------------------------
 async function captureShots() {
   const folder = path.join(app.getAppPath(), 'shots');
@@ -914,6 +915,23 @@ async function captureShots() {
     await shoot('player-general', 0);
     await shoot('launcher', launcherIndex);
   }
+
+  // The sidebar in its three states. Fake self-update phases are pushed to the renderer for the
+  // shot only; launcher.json is not touched.
+  const bounds = win.getContentBounds();
+  const region = { x: 0, y: 40, width: 210, height: Math.max(240, bounds.height - 40) };
+  const sidebarShot = async (name, patch) => {
+    const real = selfUpdater ? selfUpdater.snapshot() : {};
+    win.webContents.send('state', { ...snapshot(), selfUpdate: { ...real, ...patch } });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const image = await win.webContents.capturePage(region);
+    fs.writeFileSync(path.join(folder, `${name}.png`), image.toPNG());
+    process.stdout.write(`shots/${name}.png\n`);
+  };
+  await sidebarShot('sidebar-version', { phase: 'idle' });
+  await sidebarShot('sidebar-update', { phase: 'available', latest: 'v1.0.11' });
+  await sidebarShot('sidebar-restart', { phase: 'downloaded', latest: 'v1.0.11' });
+  pushState();
 
   quitting = true;
   app.quit();

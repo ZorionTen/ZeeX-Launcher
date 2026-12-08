@@ -4,6 +4,7 @@
 // asks the main process to keep the launch settings. No framework, no bundler.
 
 import { hasUnsavedChanges } from './dirty.mjs';
+import { navMeta } from './nav-meta.mjs';
 
 const api = window.zeex;
 
@@ -223,15 +224,10 @@ function renderNav() {
     button.dataset.index = String(index);
     button.innerHTML = page.launcher ? icons.launcher : index === 0 ? icons.general : icons.advanced;
     const label = document.createElement('span');
+    label.className = 'nav-label';
     label.textContent = page.title;
     button.appendChild(label);
-    if (page.launcher) {
-      const badge = document.createElement('span');
-      badge.className = 'nav-badge';
-      badge.dataset.badge = 'launcher';
-      badge.hidden = true;
-      button.appendChild(badge);
-    }
+    if (page.launcher) button.appendChild(navMetaElement());
     button.addEventListener('click', () => showPage(index));
     el.nav.appendChild(button);
   });
@@ -245,27 +241,56 @@ function renderNav() {
     launcher.dataset.index = String(state.pages.length);
     launcher.innerHTML = icons.launcher;
     const fallbackLabel = document.createElement('span');
+    fallbackLabel.className = 'nav-label';
     fallbackLabel.textContent = 'Launcher';
     launcher.appendChild(fallbackLabel);
-    const badge = document.createElement('span');
-    badge.className = 'nav-badge';
-    badge.dataset.badge = 'launcher';
-    badge.hidden = true;
-    launcher.appendChild(badge);
+    launcher.appendChild(navMetaElement());
     el.nav.appendChild(launcher);
   }
-  updateBadges();
+  updateNavMeta();
 }
 
-// A small accent dot and the word: UPDATE while there is one, RESTART once it is downloaded.
-function updateBadges() {
-  const self = state && state.selfUpdate;
-  const text = self && self.phase === 'downloaded' ? 'RESTART'
-    : self && self.phase === 'available' ? 'UPDATE'
-      : '';
-  for (const badge of el.nav.querySelectorAll('[data-badge="launcher"]')) {
-    badge.textContent = text;
-    badge.hidden = text === '';
+// The right-hand text on the Launcher item: the running version on line 1, and an update's
+// second line ("Update available" / "Restart to update") under the label. The label may
+// ellipsize if a font ever needs it; the version and the second line never do.
+function navMetaElement() {
+  const meta = document.createElement('span');
+  meta.dataset.navMeta = 'launcher';
+  renderMetaLine(meta, navMeta(state && state.selfUpdate));
+  return meta;
+}
+
+function renderMetaLine(meta, info) {
+  meta.className = `nav-meta ${info.kind}`;
+  meta.title = info.title || '';
+  meta.textContent = '';
+  for (const segment of info.segments) {
+    const piece = document.createElement('span');
+    piece.className = segment.tone === 'accent' ? 'nav-accent' : 'nav-version';
+    piece.textContent = segment.text;
+    meta.appendChild(piece);
+  }
+}
+
+function applyNavMeta(meta, info) {
+  renderMetaLine(meta, info);
+  const item = meta.closest('.nav-item');
+  if (!item) return;
+  item.classList.toggle('has-sub', !!info.sub);
+  let sub = item.querySelector('.nav-sub');
+  if (!sub) {
+    sub = document.createElement('span');
+    sub.className = 'nav-sub';
+    item.appendChild(sub);
+  }
+  sub.textContent = info.sub || '';
+  sub.hidden = !info.sub;
+}
+
+function updateNavMeta() {
+  const info = navMeta(state && state.selfUpdate);
+  for (const meta of el.nav.querySelectorAll('[data-nav-meta="launcher"]')) {
+    applyNavMeta(meta, info);
   }
 }
 
@@ -883,7 +908,7 @@ function wire() {
       showPage(kept >= 0 ? kept : 0);
     }
     updateDirty();
-    updateBadges();
+    updateNavMeta();
     // The DETAILS card follows the update and the GPU row as they change.
     const key = detailKey(state);
     if (key !== lastSelfKey) {

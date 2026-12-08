@@ -9,7 +9,7 @@ rows are **launcher state** in `launcher.json`, applied as `LARP_*` environment 
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.9.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZeeX-Launcher-Setup-1.0.10.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
 Both write the same file — `<home>\launcher.json` — and neither keeps anything beside the
@@ -177,18 +177,21 @@ and the stats line is replaced by the layer's own performance overlay.
 ## Updates
 
 The launcher updates itself (installed build only): a few seconds after the window appears it
-asks GitHub for the newest release of `ZorionTen/ZeeX-Launcher`, never blocking the window. When
-one is newer, the **Launcher** item in the sidebar shows a small `UPDATE` badge and the
-**DETAILS** card on that page shows the running version, the newest one, and an **Update**
-button. The download starts only when that button is pressed; once it is done the badge reads
-`RESTART`, and **Restart to update** (or closing the launcher) installs it and starts the new
-version. **Check again** asks on demand.
+asks GitHub for the newest release of `ZorionTen/ZeeX-Launcher`, never blocking the window. The
+**Launcher** item in the sidebar keeps the running version right-aligned (`v1.0.10`); when an
+update exists, a second line appears under the label — **`Update available`** in accent
+`#22B8FF` at 8pt — and the item grows taller. Once the download is done the second line reads
+`Restart to update`. The version stays on the first line throughout, and the label ellipsizes
+before either of them would. The **DETAILS** card on that page shows the running version, the
+newest one, and an **Update** button. The download starts only when that button is pressed;
+**Restart to update** (or closing the launcher) installs it and starts the new version. **Check
+again** asks on demand.
 
 The **portable** build has no installer to run, so it does not update itself: the same card asks
 the GitHub API what the newest tag is and its button opens the release page. Download the new
 portable by hand.
 
-The version shown in the card (`ZeeX Launcher 1.0.9`) is `app.getVersion()`, so a stale install
+The version shown in the card (`ZeeX Launcher 1.0.10`) is `app.getVersion()`, so a stale install
 is visible at a glance. The engine's own check is separate.
 
 The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named
