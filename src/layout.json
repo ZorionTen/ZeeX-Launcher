@@ -9,9 +9,9 @@
       },
       "console": {
         "type": "console",
-        "key": "DARNER_MENU_CONSOLE",
+        "key": "console",
         "title": "CONSOLE MODE",
-        "default": "series-x",
+        "default": "series-s",
         "options": [
           {
             "value": "series-s",
@@ -28,100 +28,100 @@
       "sections": [
         {
           "title": "Picture",
-          "hint": "The in-game F1 menu edits these too — both write the same settings file.",
+          "hint": "Applied when Play starts the game; the engine reads these at its own start.",
           "rows": [
             {
-              "key": "DARNER_MENU_DLSS",
-              "label": "DLSS",
-              "note": "Draws at 1280×720 or below and scales to 1080p: quality 720p, balanced 626p, performance 540p, ultra performance 360p. DLAA is 720p quality here.",
-              "default": "quality",
-              "variants": [
-                {
-                  "when": { "key": "DARNER_MENU_CONSOLE", "equals": "series-x" },
-                  "note": "Draws at a share of the output and scales up to 1440p: quality 66%, balanced 58%, performance 50%, ultra performance 33%. DLAA draws at the full output."
-                }
-              ],
-              "choices": [
-                { "value": "off", "text": "off (the game's own)", "set": { "DARNER_MENU_DLSS": "off", "DARNER_MENU_S_RES": "720" } },
-                { "value": "dlaa", "text": "DLAA (native)", "set": { "DARNER_MENU_DLSS": "dlaa", "DARNER_MENU_S_RES": "720" } },
-                { "value": "quality", "text": "quality", "set": { "DARNER_MENU_DLSS": "quality", "DARNER_MENU_S_RES": "720" } },
-                { "value": "balanced", "text": "balanced", "set": { "DARNER_MENU_DLSS": "balanced", "DARNER_MENU_S_RES": "626" } },
-                { "value": "performance", "text": "performance", "set": { "DARNER_MENU_DLSS": "performance", "DARNER_MENU_S_RES": "540" } },
-                { "value": "ultraperformance", "text": "ultra performance", "set": { "DARNER_MENU_DLSS": "ultraperformance", "DARNER_MENU_S_RES": "360" } }
-              ]
-            },
-            {
-              "key": "DARNER_MENU_RES",
+              "key": "LARP_RESOLUTION",
               "label": "Output resolution",
-              "note": "With 4K, DLSS scales to 4K instead of 1440p.",
-              "default": "1440",
-              "when": { "key": "DARNER_MENU_CONSOLE", "equals": "series-x" },
+              "note": "The output size: the game's window, its back buffers and every target sized from it. 4K and the ultrawide sizes need a card with the memory for them.",
+              "default": "1920x1080",
               "choices": [
-                { "value": "1440", "text": "1440p" },
-                { "value": "1080to1440", "text": "1080p upscaled to 1440p" },
-                { "value": "4k", "text": "4K" }
+                { "value": "1920x1080", "text": "1080p" },
+                { "value": "2560x1440", "text": "1440p" },
+                { "value": "3840x2160", "text": "4K" },
+                { "value": "3440x1440", "text": "3440×1440 (ultrawide)" },
+                { "value": "5120x1440", "text": "5120×1440 (super ultrawide)" },
+                { "value": "1664x936", "text": "936p" },
+                { "value": "1280x720", "text": "720p" }
               ]
             },
             {
-              "key": "DARNER_MENU_FRAMEGEN",
+              "key": "LARP_UPSCALER",
+              "label": "Upscaler",
+              "note": "What upscales the picture. Off is the title's own, which draws at two thirds of the output size.",
+              "default": "dlss",
+              "choices": [
+                { "value": "off", "text": "off (the title's own)" },
+                { "value": "dlss", "text": "DLSS" },
+                { "value": "fsr", "text": "FSR" }
+              ]
+            },
+            {
+              "key": "LARP_UPSCALER_SCALE",
+              "label": "Upscaler scale",
+              "note": "The render size as a part of the output, each side: native 100%, ultra quality 77%, quality 67%, balanced 58%, performance 50%, ultra performance 33%.",
+              "default": "quality",
+              "choices": [
+                { "value": "native", "text": "native (anti-aliasing only)" },
+                { "value": "ultra quality", "text": "ultra quality" },
+                { "value": "quality", "text": "quality" },
+                { "value": "balanced", "text": "balanced" },
+                { "value": "performance", "text": "performance" },
+                { "value": "ultra performance", "text": "ultra performance" }
+              ]
+            },
+            {
+              "key": "LARP_FRAME_GENERATION",
               "label": "Frame generation",
-              "note": "Frames shown for each one drawn: smoother motion, more video memory. Off is the honest frame rate.",
-              "default": "0",
+              "note": "Pictures generated between the title's frames: smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
+              "default": "off",
               "choices": [
-                { "value": "0", "text": "off" },
-                { "value": "2", "text": "2x" },
-                { "value": "3", "text": "3x" },
-                { "value": "4", "text": "4x" }
+                { "value": "off", "text": "off" },
+                { "value": "2x", "text": "2x" },
+                { "value": "3x", "text": "3x" },
+                { "value": "4x", "text": "4x" },
+                { "value": "5x", "text": "5x" },
+                { "value": "6x", "text": "6x" }
               ]
             },
             {
-              "key": "DARNER_MENU_FG_TYPE",
-              "label": "Frame generation technology",
-              "note": "FSR 3 runs on any card; DLSS frame generation needs an RTX 40 or newer and is ignored on older cards.",
-              "default": "fsr",
+              "key": "LARP_FRAME_RATE",
+              "label": "Frame rate",
+              "note": "The rate the title aims for. The engine offers no uncapped choice here: 30, 40 or 60.",
+              "default": "30",
               "choices": [
-                { "value": "fsr", "text": "FSR 3 (any card)" },
-                { "value": "dlss", "text": "DLSS (RTX 40 and newer)" }
-              ]
-            },
-            {
-              "key": "DARNER_MENU_FPS",
-              "label": "Frame rate cap",
-              "note": "The rate the title aims for. Unset leaves the engine's own: no cap.",
-              "default": "",
-              "choices": [
-                { "value": "", "text": "no cap (the engine's own)" },
                 { "value": "30", "text": "30" },
-                { "value": "60", "text": "60" },
-                { "value": "120", "text": "120" }
+                { "value": "40", "text": "40" },
+                { "value": "60", "text": "60" }
               ]
             },
             {
-              "key": "DARNER_FULLSCREEN",
-              "label": "Fullscreen",
-              "note": "On fills the screen with a borderless window, keeping the picture's shape; off is a window you can move.",
-              "default": "1",
-              "emptyIs": "0",
+              "key": "LARP_SHARPENING",
+              "label": "Sharpness",
+              "note": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS.",
+              "default": "0.55",
               "choices": [
-                { "value": "1", "text": "On (borderless)" },
-                { "value": "0", "text": "Off (windowed)" }
+                { "value": "0", "text": "0 (off)" },
+                { "value": "0.25", "text": "0.25" },
+                { "value": "0.5", "text": "0.5" },
+                { "value": "0.55", "text": "0.55" },
+                { "value": "0.75", "text": "0.75" },
+                { "value": "1", "text": "1" }
               ]
             }
           ]
         },
         {
-          "title": "Picture detail",
+          "title": "Prompts",
           "rows": [
             {
-              "key": "DARNER_SHARPEN",
-              "label": "Sharpness",
-              "note": "How hard the picture is sharpened after the upscale, 0 to 2; 0 leaves it alone. It only runs with DLSS on.",
-              "default": "0.55",
+              "key": "LARP_REPLACE_STREAMS",
+              "label": "Button prompts",
+              "note": "Serves the enhanced keyboard-and-gamepad glyphs, input_icons_kbm.gfx in the victory folder, over the game's own prompt art. Off leaves the game's own icons.",
+              "default": "on",
               "choices": [
-                { "value": "0", "text": "0 (off)" },
-                { "value": "0.25", "text": "0.25" },
-                { "value": "0.55", "text": "0.55" },
-                { "value": "0.75", "text": "0.75" }
+                { "value": "on", "text": "On (enhanced glyphs)" },
+                { "value": "off", "text": "Off (the game's own)" }
               ]
             }
           ]
@@ -131,120 +131,39 @@
     {
       "title": "Advanced",
       "dev": true,
-      "subtitle": "Detail, performance, prompts and diagnostics.",
+      "subtitle": "Diagnostics for support.",
       "sections": [
-        {
-          "title": "Performance",
-          "hint": "These change how the layer spends the card and the CPU, not what the title asks for.",
-          "rows": [
-            {
-              "key": "DARNER_TEXTURE_QUALITY",
-              "label": "Texture detail",
-              "note": "Unset keeps every level. High: the host copies of textures 2048 px and wider are made without their top level. Medium: 1024 px and wider lose their top level, 4096 px and wider lose two. Less video memory, softer large textures.",
-              "default": "",
-              "choices": [
-                { "value": "", "text": "full (the engine's own)" },
-                { "value": "high", "text": "high" },
-                { "value": "medium", "text": "medium" }
-              ]
-            },
-            {
-              "key": "DARNER_TEXTURE_ROOM_PERCENT",
-              "label": "Texture memory share",
-              "note": "Percent of the card's memory the texture queue may use.",
-              "default": "86",
-              "choices": [
-                { "value": "80", "text": "80%" },
-                { "value": "84", "text": "84%" },
-                { "value": "86", "text": "86%" },
-                { "value": "90", "text": "90%" }
-              ]
-            },
-            {
-              "key": "DARNER_PIPELINE_WAIT_ALL",
-              "label": "Wait for missing pipelines",
-              "note": "Dropping keeps the frame moving and leaves an object out for a moment; waiting stutters but draws everything. Dropping also writes DARNER_HELD_FRAME_MS=20000.",
-              "default": "1",
-              "emptyIs": "1",
-              "choices": [
-                { "value": "0", "text": "0 (drop the draw, no stutter)" },
-                { "value": "1", "text": "1 (wait for each shader)" }
-              ]
-            },
-            {
-              "key": "DARNER_SHADER_OPT",
-              "label": "Shader optimiser",
-              "note": "Which clean-up steps run over each translated shader. Unset is the fixed set, 443. 447 brings back the step that draws hair and beards as long spikes from the skull: it is here to compare with, not to play. 0 turns every pass off and makes shaders slower.",
-              "default": "",
-              "choices": [
-                { "value": "", "text": "unset (the fixed set, 443)" },
-                { "value": "447", "text": "447 (draws hair as spikes)" },
-                { "value": "443", "text": "443" },
-                { "value": "427", "text": "427" },
-                { "value": "0", "text": "0 (no clean-up)" }
-              ]
-            },
-            {
-              "key": "DARNER_SWEEP_AHEAD",
-              "label": "Pre-render ahead",
-              "note": "Lets the memory sweep work while card work is still in flight instead of first waiting for an idle card; on is faster.",
-              "default": "1",
-              "emptyIs": "0",
-              "choices": [
-                { "value": "1", "text": "On" },
-                { "value": "0", "text": "Off" }
-              ]
-            }
-          ]
-        },
-        {
-          "title": "Prompts and input",
-          "rows": [
-            {
-              "key": "DARNER_REPLACE_STREAMS",
-              "kind": "streams",
-              "label": "Button prompts",
-              "note": "Serves the enhanced keyboard-and-gamepad glyphs, from input_icons_kbm.gfx in the settings folder, over the game's own prompt art. Gamepad leaves the game's own icons.",
-              "default": "both",
-              "choices": [
-                { "value": "both", "text": "both (keyboard and gamepad)" },
-                { "value": "keyboard", "text": "keyboard only" },
-                { "value": "gamepad", "text": "gamepad (the game's own)" }
-              ]
-            },
-            {
-              "key": "DARNER_MNK",
-              "label": "Mouse and keyboard",
-              "note": "Keyboard and mouse input, with the keys in bindings.ini; off is gamepad only.",
-              "default": "1",
-              "emptyIs": "0",
-              "choices": [
-                { "value": "1", "text": "On" },
-                { "value": "0", "text": "Off" }
-              ]
-            },
-            {
-              "key": "DARNER_VEHICLE_AUTO_CENTER",
-              "label": "Vehicle camera auto centre",
-              "note": "Swings the camera back behind a vehicle you drive; off leaves it where you turned it. F8 switches it while playing.",
-              "default": "0",
-              "emptyIs": "0",
-              "choices": [
-                { "value": "1", "text": "On" },
-                { "value": "0", "text": "Off" }
-              ]
-            }
-          ]
-        },
         {
           "title": "Diagnostics",
           "hint": "Leave these off unless something needs naming.",
           "rows": [
             {
-              "key": "DARNER_SHADER_SAVE",
-              "kind": "dump",
+              "key": "LARP_LOG",
+              "label": "Log filter",
+              "note": "The engine's log level. The default is info; debug and trace only appear in a diagnostics build.",
+              "default": "",
+              "choices": [
+                { "value": "", "text": "info (default)" },
+                { "value": "debug", "text": "debug" },
+                { "value": "warn", "text": "warn" },
+                { "value": "error", "text": "error" }
+              ]
+            },
+            {
+              "key": "LARP_PERF_OVERLAY",
+              "label": "Performance overlay",
+              "note": "The layer's own frame-time overlay, separate from the game's HUD.",
+              "default": "0",
+              "choices": [
+                { "value": "0", "text": "Off" },
+                { "value": "mini", "text": "Small" },
+                { "value": "1", "text": "Medium" }
+              ]
+            },
+            {
+              "key": "LARP_SHADER_SAVE",
               "label": "Shaders dumped to disk",
-              "note": "Writes every shader the game uses, as it gave it and as translated, into a shaders-dump folder beside the game.",
+              "note": "Writes every shader the game uses, as it gave it and as translated, into shaders-dump beside the game.",
               "default": "off",
               "choices": [
                 { "value": "off", "text": "Off" },
@@ -252,14 +171,33 @@
               ]
             },
             {
-              "key": "DARNER_FPS_LINE",
-              "label": "On-screen stats",
-              "note": "The line at the top of the screen with the frame rate and how long each frame takes.",
-              "default": "1",
-              "emptyIs": "1",
+              "key": "LARP_D3D12_DEBUG",
+              "label": "D3D12 debug layer",
+              "note": "Turns on the D3D12 debug layer where the SDK has it. Slower, and it logs validation errors.",
+              "default": "0",
               "choices": [
-                { "value": "1", "text": "On" },
-                { "value": "0", "text": "Off" }
+                { "value": "0", "text": "Off" },
+                { "value": "1", "text": "On" }
+              ]
+            },
+            {
+              "key": "LARP_CARD_TIMES",
+              "label": "Card times",
+              "note": "Reports the card's time per frame by what ran, at exit.",
+              "default": "0",
+              "choices": [
+                { "value": "0", "text": "Off" },
+                { "value": "1", "text": "On" }
+              ]
+            },
+            {
+              "key": "LARP_NAME_OBJECTS",
+              "label": "Name GPU objects",
+              "note": "Names the objects the layer makes, so a crash report or a capture says which one failed.",
+              "default": "0",
+              "choices": [
+                { "value": "0", "text": "Off" },
+                { "value": "1", "text": "On" }
               ]
             }
           ]

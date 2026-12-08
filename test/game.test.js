@@ -2,28 +2,36 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const game = require('../electron/game');
 
 const GAME_DIR = 'C:\\Games\\GTA6';
+const ENGINE = path.join(GAME_DIR, 'zx', 'ZX.exe');
+const TITLE = path.join(GAME_DIR, 'game_scarlett_master.exe');
 
-test('the normal launch is ZX.exe play with two pipeline workers', () => {
-  const spec = game.launchSpec({ gameDir: GAME_DIR, customCommand: null });
-  assert.equal(spec.file, path.join(GAME_DIR, 'ZX.exe'));
-  assert.deepEqual(spec.args, ['play', '--set', 'DARNER_PIPELINE_WORKERS=2']);
+test('the normal launch is zx\\ZX.exe run with the title, execute and the console profile', () => {
+  const spec = game.launchSpec({ gameDir: GAME_DIR, engine: { console: 'series-s' } });
+  assert.equal(spec.file, ENGINE);
+  assert.deepEqual(spec.args, ['run', TITLE, '--execute', '--console', 'series-s']);
   assert.equal(spec.cwd, GAME_DIR);
   assert.equal(spec.kind, 'game');
+
+  // The engine defaults to Series X when the panel names nothing.
+  const seriesX = game.launchSpec({ gameDir: GAME_DIR });
+  assert.deepEqual(seriesX.args, ['run', TITLE, '--execute', '--console', 'series-x']);
 });
 
 test('the game is detached and not hidden: hiding would hide its own window too', () => {
-  const spec = game.launchSpec({ gameDir: GAME_DIR, customCommand: null });
+  const spec = game.launchSpec({ gameDir: GAME_DIR });
   // windowsHide is STARTF_USESHOWWINDOW/SW_HIDE, which the game's window inherits; detached keeps
   // it out of the launcher's process group and gives it the console the engine frees.
   assert.equal(spec.detached, true);
   assert.equal(spec.windowsHide, false);
   assert.equal(spec.stdio, 'ignore');
-  assert.equal(spec.env.DARNER_NO_CONSOLE, '1');
+  assert.equal(spec.env.LARP_NO_CONSOLE, '1');
 
   // The custom command is started the same way.
   const custom = game.launchSpec({
@@ -33,40 +41,47 @@ test('the game is detached and not hidden: hiding would hide its own window too'
   assert.equal(custom.detached, true);
   assert.equal(custom.windowsHide, false);
   assert.equal(custom.stdio, 'ignore');
-  assert.equal(custom.env.DARNER_NO_CONSOLE, '1');
+  assert.equal(custom.env.LARP_NO_CONSOLE, '1');
 });
 
-test('the child environment adds no home and no NVIDIA folder: only its own switches', () => {
-  const spec = game.launchSpec({ gameDir: GAME_DIR, customCommand: null });
-  assert.deepEqual(game.engineEnv(), { DARNER_UPDATE_CHECK: '0', DARNER_NO_CONSOLE: '1' });
-
-  // A DARNER_HOME the launcher set itself reads as "the player chose this folder" to the engine,
-  // which then skips its own carry-over from the earlier build's settings.
-  assert.equal(Object.prototype.hasOwnProperty.call(spec.env, 'DARNER_HOME'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(spec.env, 'DARNER_STREAMLINE_DIR'), false);
-  assert.equal(spec.env.DARNER_UPDATE_CHECK, '0');
-
-  // The rest of the environment is handed on unchanged (LOCALAPPDATA and the like), and a
-  // DARNER_HOME the player set is not touched either.
-  assert.equal(spec.env.PATH, process.env.PATH);
-  const playerHome = game.launchSpec({
-    gameDir: GAME_DIR,
-    customCommand: null,
-    env: { DARNER_HOME: 'D:\\moved\\darner' },
-  });
-  assert.equal(playerHome.env.DARNER_HOME, 'D:\\moved\\darner');
-});
-
-test('a custom command replaces the ZX.exe line but keeps the same environment', () => {
+test('the child environment is the panel: each row reaches its LARP_ variable', () => {
   const spec = game.launchSpec({
     gameDir: GAME_DIR,
+    engine: {
+      console: 'series-x',
+      LARP_RESOLUTION: '2560x1440',
+      LARP_UPSCALER: 'fsr',
+      LARP_UPSCALER_SCALE: 'balanced',
+      LARP_FRAME_GENERATION: '3x',
+      LARP_FRAME_RATE: '40',
+      LARP_SHARPENING: '0.75',
+      LARP_REPLACE_STREAMS: 'on',
+    },
+    env: { LOCALAPPDATA: 'C:\\L', PATH: 'C:\\Windows' },
+  });
+  assert.equal(spec.env.LARP_RESOLUTION, '2560x1440');
+  assert.equal(spec.env.LARP_UPSCALER, 'fsr');
+  assert.equal(spec.env.LARP_UPSCALER_SCALE, 'balanced');
+  assert.equal(spec.env.LARP_FRAME_GENERATION, '3x');
+  assert.equal(spec.env.LARP_FRAME_RATE, '40');
+  assert.equal(spec.env.LARP_SHARPENING, '0.75');
+  assert.equal(spec.env.LARP_REPLACE_STREAMS,
+    `data.rpf@293433344=${path.join('C:\\L', 'victory', 'input_icons_kbm.gfx')}`);
+  assert.equal(spec.env.LARP_SHADER_REPLACE, path.join(GAME_DIR, 'shader-replace'));
+  assert.equal(spec.env.PATH, 'C:\\Windows');
+});
+
+test('a custom command replaces the engine line but keeps the same environment', () => {
+  const spec = game.launchSpec({
+    gameDir: GAME_DIR,
+    engine: { LARP_RESOLUTION: '3840x2160' },
     customCommand: { enabled: true, command: 'start.bat --windowed' },
   });
   assert.equal(spec.file, 'cmd.exe');
   assert.deepEqual(spec.args, ['/c', 'start.bat --windowed']);
   assert.equal(spec.cwd, GAME_DIR);
   assert.equal(spec.kind, 'command');
-  assert.equal(spec.env.DARNER_UPDATE_CHECK, '0');
+  assert.equal(spec.env.LARP_RESOLUTION, '3840x2160');
 
   // An empty command is no command: the normal launch, not `cmd.exe /c ""`.
   const empty = game.launchSpec({
@@ -74,4 +89,52 @@ test('a custom command replaces the ZX.exe line but keeps the same environment',
     customCommand: { enabled: true, command: '  ' },
   });
   assert.equal(empty.kind, 'game');
+});
+
+// ---------------------------------------------------------------------------------------
+// Swapping a staged build in, under zx\
+// ---------------------------------------------------------------------------------------
+function dump() {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-swap-'));
+  fs.writeFileSync(path.join(folder, 'game_scarlett_master.exe'), 'MZ');
+  fs.mkdirSync(path.join(folder, 'zx'));
+  fs.writeFileSync(path.join(folder, 'zx', 'ZX.exe'), 'MZ-old');
+  return folder;
+}
+
+test('zx\\ZX-pending.exe is installed as zx\\ZX.exe and the old build kept', async () => {
+  const dir = dump();
+  fs.writeFileSync(path.join(dir, 'zx', 'ZX-pending.exe'), 'MZ-new');
+  const notes = await game.prepareLaunch(dir);
+  assert.match(notes.join(' '), /ZX-pending\.exe was swapped in/);
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe'), 'utf8'), 'MZ-new');
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe.bak'), 'utf8'), 'MZ-old');
+  assert.equal(fs.existsSync(path.join(dir, 'zx', 'ZX-pending.exe')), false);
+});
+
+test('a staged zx\\ZX.exe.new is installed and the old build kept', async () => {
+  const dir = dump();
+  fs.writeFileSync(path.join(dir, 'zx', 'ZX.exe.new'), 'MZ-downloaded');
+  const notes = await game.prepareLaunch(dir);
+  assert.match(notes.join(' '), /downloaded ZX\.exe was installed/);
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe'), 'utf8'), 'MZ-downloaded');
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe.bak'), 'utf8'), 'MZ-old');
+});
+
+test('a file without an MZ header is never installed over the engine', async () => {
+  const dir = dump();
+  fs.writeFileSync(path.join(dir, 'zx', 'ZX-pending.exe'), 'not a program');
+  await assert.rejects(() => game.prepareLaunch(dir), /not a program/);
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe'), 'utf8'), 'MZ-old');
+
+  fs.unlinkSync(path.join(dir, 'zx', 'ZX-pending.exe'));
+  fs.writeFileSync(path.join(dir, 'zx', 'ZX.exe.new'), 'not a program');
+  await assert.rejects(() => game.prepareLaunch(dir), /not a program/);
+  assert.equal(fs.existsSync(path.join(dir, 'zx', 'ZX.exe.new')), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe'), 'utf8'), 'MZ-old');
+});
+
+test('an empty staging folder prepares nothing', async () => {
+  const dir = dump();
+  assert.deepEqual(await game.prepareLaunch(dir), []);
 });

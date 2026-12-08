@@ -79,8 +79,8 @@ test('no local ZX.exe: the release is downloaded and staged for the next play', 
     assert.equal(result.status, 'ZX.exe update ready — it installs on the next play');
     assert.ok(result.update);
     assert.equal(result.update.sha256, hashOf(BINARY));
-    assert.equal(fs.readFileSync(path.join(dir, 'ZX.exe.new')).equals(BINARY), true);
-    assert.equal(fs.existsSync(path.join(dir, 'ZX.exe')), false);
+    assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe.new')).equals(BINARY), true);
+    assert.equal(fs.existsSync(path.join(dir, 'zx', 'ZX.exe')), false);
     assert.equal(server.hits.asset, 1);
   } finally {
     await server.close();
@@ -108,7 +108,7 @@ test('a digest that does not match is discarded, and nothing is left behind', as
     assert.match(result.status, /update rejected/);
     assert.match(result.status, /digest does not match/);
     assert.equal(result.update, null);
-    assert.equal(fs.existsSync(path.join(dir, 'ZX.exe.new')), false);
+    assert.equal(fs.existsSync(path.join(dir, 'zx', 'ZX.exe.new')), false);
     assert.deepEqual(fs.readdirSync(dir).filter((name) => name.includes('ZX.exe')), []);
   } finally {
     await server.close();
@@ -132,7 +132,7 @@ test('a release with no digest is checked by size alone', async () => {
     const result = await check(second, wrongSize);
     assert.match(result.status, /update rejected/);
     assert.match(result.status, /size/);
-    assert.equal(fs.existsSync(path.join(second, 'ZX.exe.new')), false);
+    assert.equal(fs.existsSync(path.join(second, 'zx', 'ZX.exe.new')), false);
   } finally {
     await wrongSize.close();
   }
@@ -155,8 +155,9 @@ test('a ZX.exe of the release size and not older is up to date', async () => {
   const server = await release();
   const dir = gameDir();
   try {
-    fs.writeFileSync(path.join(dir, 'ZX.exe'), BINARY);
-    fs.utimesSync(path.join(dir, 'ZX.exe'), new Date(), new Date('2026-12-06T00:00:00Z'));
+    fs.mkdirSync(path.join(dir, 'zx'));
+    fs.writeFileSync(path.join(dir, 'zx', 'ZX.exe'), BINARY);
+    fs.utimesSync(path.join(dir, 'zx', 'ZX.exe'), new Date(), new Date('2026-12-06T00:00:00Z'));
     const result = await check(dir, server);
     assert.equal(result.status, 'ZX.exe is up to date');
     assert.equal(server.hits.asset, 0);

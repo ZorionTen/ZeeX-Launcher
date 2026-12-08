@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const { NEW_NAME, EXE_NAME } = require('./config');
+const { engineExe, stagedExe } = require('./config');
 
 // The game repository. GitHub redirects here if the repository is renamed. It is private, so
 // the check only sees releases with a token: gh-token.txt in the settings folder, or
@@ -66,6 +66,7 @@ async function download(asset, target) {
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   const part = `${target}.part`;
   fs.writeFileSync(part, bytes);
   try {
@@ -120,8 +121,8 @@ async function checkForUpdate({
     return { status: 'update check: the latest release has no ZX.exe', update: null, checked: true };
   }
 
-  const exe = path.join(gameDir, EXE_NAME);
-  const staged = path.join(gameDir, NEW_NAME);
+  const exe = engineExe(gameDir);
+  const staged = stagedExe(gameDir);
   const local = statOf(exe);
   const apiDigest = typeof asset.digest === 'string' && asset.digest.startsWith('sha256:')
     ? asset.digest.slice('sha256:'.length).toLowerCase()

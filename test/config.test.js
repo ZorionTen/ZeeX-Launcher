@@ -12,13 +12,24 @@ function home() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-config-'));
   const local = path.join(folder, 'appdata');
   return {
-    env: { ...process.env, DARNER_HOME: folder, LOCALAPPDATA: local },
+    env: { ...process.env, ZEEX_HOME: folder, LOCALAPPDATA: local },
     folder,
     legacy: path.join(local, 'victory'),
   };
 }
 
-test('a first run gets every launcher.json field', () => {
+// A game folder: the title, and (unless asked otherwise) the engine under zx\.
+function gameFolder({ engine = true } = {}) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-game-'));
+  fs.writeFileSync(path.join(folder, 'game_scarlett_master.exe'), 'MZ');
+  if (engine) {
+    fs.mkdirSync(path.join(folder, 'zx'));
+    fs.writeFileSync(path.join(folder, 'zx', 'ZX.exe'), 'MZ');
+  }
+  return folder;
+}
+
+test('a first run gets every launcher.json field, and no engine rows', () => {
   const { env } = home();
   const loaded = config.readConfig(env);
   assert.deepEqual(JSON.parse(JSON.stringify(loaded)), {
@@ -27,8 +38,7 @@ test('a first run gets every launcher.json field', () => {
     developer: false,
     customCommand: { enabled: false, command: '' },
     window: { width: 1000, height: 740 },
-    heldOwned: false,
-    heldHash: '',
+    engine: {},
     lastUpdateCheck: '',
     update: null,
   });
@@ -64,16 +74,30 @@ test('the window geometry is clamped to a sane minimum', () => {
   assert.equal(normalized.customCommand.command, '');
 });
 
+test('the engine rows are kept as strings, and only under usable keys', () => {
+  const normalized = config.normalizeConfig({
+    engine: {
+      console: 'series-x',
+      LARP_RESOLUTION: '2560x1440',
+      LARP_FRAME_RATE: 60,
+      'two words': 'x',
+      '9bad': 'x',
+    },
+  });
+  assert.deepEqual(normalized.engine, {
+    console: 'series-x',
+    LARP_RESOLUTION: '2560x1440',
+    LARP_FRAME_RATE: '60',
+  });
+  assert.deepEqual(config.normalizeConfig({ engine: 'nope' }).engine, {});
+  assert.deepEqual(config.normalizeConfig({ engine: ['LARP_X'] }).engine, {});
+});
+
 test('the game folder resolves from config, then game-dir.txt, then panel.ini, then nothing', () => {
   const { env, folder, legacy } = home();
-  const first = path.join(folder, 'one');
-  const second = path.join(folder, 'two');
-  const third = path.join(folder, 'three');
-  for (const dir of [first, second, third]) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'game_scarlett_master.exe'), 'MZ');
-    fs.writeFileSync(path.join(dir, 'ZX.exe'), 'MZ');
-  }
+  const first = gameFolder();
+  const second = gameFolder();
+  const third = gameFolder();
   fs.writeFileSync(path.join(folder, 'game-dir.txt'), `${second}\r\n`);
 
   assert.equal(config.resolveGameDir({ gameDir: '' }, env).dir, second);
@@ -93,10 +117,8 @@ test('the game folder resolves from config, then game-dir.txt, then panel.ini, t
 test('the game folder is carried over from the folder the earlier build kept', () => {
   const local = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-local-'));
   const env = { ...process.env, LOCALAPPDATA: local };
-  delete env.DARNER_HOME;
-  const game = path.join(local, 'game');
-  fs.mkdirSync(game, { recursive: true });
-  fs.writeFileSync(path.join(game, 'game_scarlett_master.exe'), 'MZ');
+  delete env.ZEEX_HOME;
+  const game = gameFolder();
 
   // Nothing new yet: the earlier build's launcher.json names the folder.
   fs.mkdirSync(path.join(local, 'victory'), { recursive: true });
@@ -109,9 +131,7 @@ test('the game folder is carried over from the folder the earlier build kept', (
   assert.deepEqual(config.resolveGameDir({ gameDir: '' }, env), { dir: game, found: true });
 
   // The new folder wins once it names one.
-  const elsewhere = path.join(local, 'elsewhere');
-  fs.mkdirSync(elsewhere, { recursive: true });
-  fs.writeFileSync(path.join(elsewhere, 'game_scarlett_master.exe'), 'MZ');
+  const elsewhere = gameFolder();
   fs.mkdirSync(path.join(local, 'darner'), { recursive: true });
   fs.writeFileSync(path.join(local, 'darner', 'game-dir.txt'), `${elsewhere}\r\n`);
   assert.deepEqual(config.resolveGameDir({ gameDir: '' }, env), { dir: elsewhere, found: true });
@@ -124,126 +144,72 @@ test('a chosen folder is also written to game-dir.txt for other tools', () => {
   assert.equal(config.readGameDirFile(path.join(folder, 'game-dir.txt')), 'D:\\Games\\GTA6');
 });
 
-test('developer mode is remembered in launcher.json and leaves the settings file alone', () => {
+test('developer mode is remembered in launcher.json and leaves the engine alone', () => {
   const { env, folder } = home();
   const loaded = config.readConfig(env);
   assert.equal(loaded.developer, false);
-  fs.writeFileSync(path.join(folder, 'darner-settings.txt'), 'DARNER_MENU_DLSS=quality\r\n');
-  const before = fs.readFileSync(path.join(folder, 'darner-settings.txt'), 'utf8');
 
   loaded.developer = true;
   config.writeConfig(loaded, env);
   assert.equal(config.readConfig(env).developer, true);
-  assert.equal(fs.readFileSync(path.join(folder, 'darner-settings.txt'), 'utf8'), before);
+  assert.equal(fs.readdirSync(folder).some((name) => name.includes('settings')), false);
 
   // A launcher.json written before the switch existed reads as off.
   fs.writeFileSync(path.join(folder, 'launcher.json'), JSON.stringify({ autoUpdate: false }));
   assert.equal(config.readConfig(env).developer, false);
 });
 
-// A scratch %LOCALAPPDATA% with the earlier build's folder, as an upgrading player has it.
-function installed() {
-  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-install-'));
-  const env = { LOCALAPPDATA: local };
-  const old = path.join(local, 'victory');
-  fs.mkdirSync(path.join(old, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(old, 'victory-settings.txt'), 'VICTORY_MENU_DLSS=quality\r\n');
-  fs.writeFileSync(path.join(old, 'data', 'save'), '1');
-  return { env, local, old, home: path.join(local, 'darner') };
-}
-
-test('an upgrading player: the old folder is moved whole, once, and left as a link', () => {
-  const { env, old, home } = installed();
-  const first = config.ensureHome(env);
-  assert.equal(first.ok, true);
-  assert.equal(first.moved, true);
-  assert.equal(fs.existsSync(home), true);
-  assert.equal(fs.readFileSync(path.join(home, 'victory-settings.txt'), 'utf8'),
-    'VICTORY_MENU_DLSS=quality\r\n');
-  assert.equal(fs.readFileSync(path.join(home, 'data', 'save'), 'utf8'), '1');
-
-  // The old path still reaches the same files.
-  assert.equal(fs.lstatSync(old).isSymbolicLink(), true);
-  assert.equal(fs.realpathSync(old), fs.realpathSync(home));
-  assert.equal(fs.readFileSync(path.join(old, 'data', 'save'), 'utf8'), '1');
-
-  // A second start has nothing left to move.
-  const again = config.ensureHome(env);
-  assert.equal(again.ok, true);
-  assert.equal(again.moved, false);
-  assert.equal(fs.existsSync(path.join(home, 'data', 'save')), true);
+test('the panel rows round-trip through launcher.json as the engine keys', () => {
+  const { env } = home();
+  const loaded = config.readConfig(env);
+  loaded.engine = {
+    console: 'series-x',
+    LARP_RESOLUTION: '3840x2160',
+    LARP_UPSCALER: 'fsr',
+    LARP_FRAME_RATE: '60',
+  };
+  config.writeConfig(loaded, env);
+  assert.deepEqual(config.readConfig(env).engine, loaded.engine);
 });
-
-test('a fresh install just gets the folder, and a named folder is never moved into', () => {
+test('a fresh home is made, and nothing is moved out of the engine folders', () => {
   const local = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-fresh-'));
+  const victory = path.join(local, 'victory');
+  fs.mkdirSync(victory, { recursive: true });
+  fs.writeFileSync(path.join(victory, 'input_icons_kbm.gfx'), 'gfx');
+
   const fresh = config.ensureHome({ LOCALAPPDATA: local });
   assert.equal(fresh.ok, true);
-  assert.equal(fresh.moved, false);
   assert.equal(fs.statSync(path.join(local, 'darner')).isDirectory(), true);
-
-  // DARNER_HOME is the player's own folder: made, but nothing is moved into it.
-  const { env, old, home } = installed();
-  const named = path.join(local, 'mine');
-  const result = config.ensureHome({ ...env, DARNER_HOME: named });
-  assert.equal(result.ok, true);
-  assert.equal(result.moved, false);
-  assert.equal(fs.existsSync(named), true);
-  assert.equal(fs.lstatSync(old).isSymbolicLink(), false);
-  assert.equal(fs.readFileSync(path.join(old, 'victory-settings.txt'), 'utf8'),
-    'VICTORY_MENU_DLSS=quality\r\n');
-  assert.equal(fs.existsSync(path.join(named, 'victory-settings.txt')), false);
-  assert.equal(home, path.join(env.LOCALAPPDATA, 'darner'));
+  // victory is the engine's own folder (NVIDIA models, prompt atlas): it stays where it is.
+  assert.equal(fs.statSync(victory).isDirectory(), true);
+  assert.equal(fs.readFileSync(path.join(victory, 'input_icons_kbm.gfx'), 'utf8'), 'gfx');
+  assert.equal(fs.lstatSync(victory).isSymbolicLink(), false);
 });
 
-test('a folder the game holds: the move fails and no empty home is left in its way', () => {
-  const { env, home } = installed();
-  const rename = fs.renameSync;
-  fs.renameSync = () => {
-    const error = new Error('EBUSY: resource busy or locked');
-    error.code = 'EBUSY';
-    throw error;
-  };
-  try {
-    const result = config.ensureHome(env);
-    assert.equal(result.ok, false);
-    assert.equal(result.code, 'EBUSY');
-    assert.match(result.error, /Close the game, then reopen the launcher/);
-    assert.match(result.error, /Nothing was changed or created/);
-    assert.equal(fs.existsSync(home), false);
-    assert.throws(() => config.writeConfig({}, env), /Close the game/);
-  } finally {
-    fs.renameSync = rename;
-  }
-});
-
-test('the settings of a moved folder are found inside the home', () => {
-  const { env, home } = installed();
-  assert.equal(config.ensureHome(env).moved, true);
-  assert.deepEqual(config.legacySettingsCandidates(env), [
-    path.join(home, 'victory-settings.txt'),
-    path.join(env.LOCALAPPDATA, 'victory', 'victory-settings.txt'),
-  ]);
-  // The first candidate is the file the move brought along.
-  assert.equal(fs.existsSync(config.legacySettingsCandidates(env)[0]), true);
-});
-
-test('paths follow a DARNER_HOME the player set, else LOCALAPPDATA\\darner', () => {
-  const named = config.paths({ DARNER_HOME: 'C:\\moved\\zx' });
-  assert.equal(named.settingsFile, path.join('C:\\moved\\zx', 'darner-settings.txt'));
+test('paths follow ZEEX_HOME, else LOCALAPPDATA\\darner, and hold no engine settings file', () => {
+  const named = config.paths({ ZEEX_HOME: 'C:\\moved\\zx' });
   assert.equal(named.configFile, path.join('C:\\moved\\zx', 'launcher.json'));
   assert.equal(named.tokenFile, path.join('C:\\moved\\zx', 'gh-token.txt'));
-  assert.equal(named.nvidiaDir, path.join('C:\\moved\\zx', 'nvidia-sdk'));
+  assert.equal(Object.prototype.hasOwnProperty.call(named, 'settingsFile'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(named, 'nvidiaDir'), false);
 
-  // The engine's own folder, exactly: its carry-over from %LOCALAPPDATA%\victory runs only when
-  // the launcher has not named one.
   const plain = config.paths({ LOCALAPPDATA: 'C:\\Users\\p\\AppData\\Local' });
   assert.equal(plain.home, path.join('C:\\Users\\p\\AppData\\Local', 'darner'));
   assert.equal(plain.configFile,
     path.join('C:\\Users\\p\\AppData\\Local', 'darner', 'launcher.json'));
-  assert.equal(plain.settingsFile,
-    path.join('C:\\Users\\p\\AppData\\Local', 'darner', 'darner-settings.txt'));
   assert.equal(plain.legacyHome,
     path.join('C:\\Users\\p\\AppData\\Local', 'victory'));
-  assert.equal(plain.legacySettingsFile,
-    path.join('C:\\Users\\p\\AppData\\Local', 'victory', 'victory-settings.txt'));
+});
+
+test('the engine is <game>\\zx\\ZX.exe, and a game folder without it is still a game folder', () => {
+  const withEngine = gameFolder();
+  assert.equal(config.engineExe(withEngine), path.join(withEngine, 'zx', 'ZX.exe'));
+  assert.equal(config.hasExe(withEngine), true);
+  assert.equal(config.hasGame(withEngine), true);
+
+  const pending = gameFolder({ engine: false });
+  assert.equal(config.hasGame(pending), true);
+  assert.equal(config.hasExe(pending), false);
+  assert.equal(config.stagedExe(pending), path.join(pending, 'zx', 'ZX.exe.new'));
+  assert.equal(config.pendingExe(pending), path.join(pending, 'zx', 'ZX-pending.exe'));
 });

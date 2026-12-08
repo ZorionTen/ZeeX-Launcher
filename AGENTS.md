@@ -2,9 +2,9 @@
 
 ## What this is
 
-`ZLauncher.exe` — the pre-flight panel for the ZX build: an Electron app that writes the
-engine's settings/launcher state and starts `ZX.exe`. It contains **no game files** and no
-engine binaries; it only configures and launches them.
+`ZLauncher.exe` — the pre-flight panel for the ZX build: an Electron app that keeps the launch
+settings and starts `<game>\zx\ZX.exe`. It contains **no game files** and no engine binaries; it
+only configures and launches them.
 
 ## Rule 0: a review after every touch
 
@@ -19,7 +19,7 @@ game with its window hidden, and a missing `latest.yml` broke self-update for a 
 
 ## Never commit
 
-- Game files, engine binaries (`ZX.exe`, `larp.exe`), or anything derived from the dump.
+- Game files, engine binaries (`zx\ZX.exe`, `larp.exe`), or anything derived from the dump.
 - Tokens (`gh-token.txt`), user paths, logs, screenshots of the game.
 - Build output: `dist/`, `node_modules/` (already ignored).
 
@@ -28,20 +28,29 @@ game with its window hidden, and a missing `latest.yml` broke self-update for a 
 - **Nothing blocks the first paint.** The window shows in ~0.25 s (installed) / ~1.7 s
   (portable); network and disk work happens after it is up.
 - **Never spawn the engine with `windowsHide`** — the flag hides the title's own window.
-  Spawn `detached`, and let the engine free its console (`DARNER_NO_CONSOLE`/`LARP_NO_CONSOLE`).
-- **Only the player's clicks write the engine's settings**, and only rows that changed.
+  Spawn `detached`, and let the engine free its console (`LARP_NO_CONSOLE=1`).
+- **The panel's rows are launcher state**, kept in `launcher.json` and applied as the spawn
+  environment. larp has no settings file the panel can write (its `data\<title>\settings.ini`
+  belongs to the in-game menu). Save writes `launcher.json`; Play builds the `LARP_*`
+  environment from the panel's current values.
+- **Only the player's clicks change the rows**, and Save is off while nothing differs.
+- **Every `LARP_*` name the panel sets must have a reader in the engine tree**
+  (`apps/larp/src`, `crates/larp-*`). Check before adding a row; a name that nothing reads
+  silently pins nothing. Keep `layout.json` the single source of tabs, rows, labels and choices.
+- **The engine lives in `<game>\zx\`**, never beside the title: the game ships an old
+  `msvcp140.dll` and Windows resolves a DLL from the executable's own folder first.
 - **The launcher updates itself** (`electron-updater`, NSIS); every release must publish
   `latest.yml` next to the setup exe, or the check cannot see it.
 - The portable does not self-update; its button opens the release page.
-- Every engine switch the panel writes must exist in the engine tree — check before adding a
-  row, and keep `layout.json` the single source of tabs, rows, labels and choices.
 
 ## Build and release
 
 ```
 npm test          # unit tests
-npm run dist      # NSIS setup + portable + latest.yml (Windows Node; NSIS needs Windows or wine)
+npm run dist      # NSIS setup + portable + latest.yml
 ```
 
-Bump `version` in `package.json`; upload the setup, the portable, `latest.yml` and the
-checksums to a GitHub release. Deploy the portable beside `ZX.exe` for the local machine.
+`npm run dist` needs Windows for the NSIS target (on Linux electron-builder runs the generated
+installer through wine; without wine, build only the portable). Bump `version` in
+`package.json`; upload the setup, the portable, `latest.yml` and the checksums to a GitHub
+release. Deploy the portable beside the game for the local machine.

@@ -12,7 +12,10 @@ const { askForGame } = require('../electron/game-pick');
 function dump({ game = true, engine = true } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-dump-'));
   if (game) fs.writeFileSync(path.join(folder, 'game_scarlett_master.exe'), 'MZ');
-  if (engine) fs.writeFileSync(path.join(folder, 'ZX.exe'), 'MZ');
+  if (engine) {
+    fs.mkdirSync(path.join(folder, 'zx'));
+    fs.writeFileSync(path.join(folder, 'zx', 'ZX.exe'), 'MZ');
+  }
   return folder;
 }
 
@@ -57,7 +60,7 @@ test('a file that is not there any more is refused', () => {
   assert.match(check.error, /not there any more/);
 });
 
-test('a folder without ZX.exe is still a game folder: the engine download may be pending', () => {
+test('a folder without zx\\ZX.exe is still a game folder: the engine download may be pending', () => {
   const folder = dump({ engine: false });
   const check = config.gameDirFromExe(path.join(folder, 'game_scarlett_master.exe'));
   assert.equal(check.ok, true);
@@ -66,7 +69,7 @@ test('a folder without ZX.exe is still a game folder: the engine download may be
   assert.equal(config.hasGame(folder), true);
   assert.equal(config.hasExe(folder), false);
 
-  const env = { ...process.env, DARNER_HOME: folder };
+  const env = { ...process.env, ZEEX_HOME: folder };
   const where = config.paths(env);
   fs.writeFileSync(where.gameDirFile, `${folder}\n`);
   assert.deepEqual(config.resolveGameDir({ gameDir: '' }, env), { dir: folder, found: true });
@@ -104,7 +107,7 @@ test('cancelling the picker asks nothing further and is not an error', async () 
 
 test('the picker closing on a cancel after a refusal still ends cleanly', async () => {
   const folder = dump();
-  const answers = [path.join(folder, 'ZX.exe'), ''];
+  const answers = [path.join(folder, 'zx', 'ZX.exe'), ''];
   let refusals = 0;
   const result = await askForGame({
     openFile: async () => answers.shift() || '',

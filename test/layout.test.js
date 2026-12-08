@@ -1,0 +1,137 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const layout = require('../electron/layout');
+
+const SHIPPED = path.join(__dirname, '..', 'src', 'layout.json');
+const keys = (pages) => layout.allRows(pages).map((row) => row.key);
+
+test('the shipped layout parses with nothing dropped', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  assert.equal(parsed.error, null);
+  assert.deepEqual(parsed.notes, []);
+  assert.deepEqual(parsed.pages.map((page) => page.title), ['General', 'Advanced']);
+  assert.equal(parsed.pages[1].dev, true);
+});
+
+test('General is the player page: console, picture rows and the prompt atlas', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const general = parsed.pages[0];
+  assert.equal(general.console.key, 'console');
+  assert.equal(general.console.default, 'series-s');
+  assert.deepEqual(general.console.options.map((option) => option.value), ['series-s', 'series-x']);
+  assert.deepEqual(keys([general]), [
+    'console',
+    'LARP_RESOLUTION',
+    'LARP_UPSCALER',
+    'LARP_UPSCALER_SCALE',
+    'LARP_FRAME_GENERATION',
+    'LARP_FRAME_RATE',
+    'LARP_SHARPENING',
+    'LARP_REPLACE_STREAMS',
+  ]);
+});
+
+test('Advanced is diagnostics only', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  assert.deepEqual(keys([parsed.pages[1]]), [
+    'LARP_LOG',
+    'LARP_PERF_OVERLAY',
+    'LARP_SHADER_SAVE',
+    'LARP_D3D12_DEBUG',
+    'LARP_CARD_TIMES',
+    'LARP_NAME_OBJECTS',
+  ]);
+});
+
+test('every row has a default among its choices, and the engine-accepted spellings survive', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  for (const page of parsed.pages) {
+    for (const section of page.sections) {
+      for (const row of section.rows) {
+        assert.ok(row.choices.some((choice) => choice.value === row.default),
+          `${row.key} default ${JSON.stringify(row.default)} is not a choice`);
+      }
+    }
+  }
+  const rows = layout.allRows(parsed.pages);
+  const scale = rows.find((row) => row.key === 'LARP_UPSCALER_SCALE');
+  assert.deepEqual(scale.choices.map((choice) => choice.value),
+    ['native', 'ultra quality', 'quality', 'balanced', 'performance', 'ultra performance']);
+  const frameGen = rows.find((row) => row.key === 'LARP_FRAME_GENERATION');
+  assert.deepEqual(frameGen.choices.map((choice) => choice.value),
+    ['off', '2x', '3x', '4x', '5x', '6x']);
+  const frameRate = rows.find((row) => row.key === 'LARP_FRAME_RATE');
+  assert.deepEqual(frameRate.choices.map((choice) => choice.value), ['30', '40', '60']);
+});
+
+test('a key that is not a launcher key drops the row and says so', () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{
+      title: 'X',
+      sections: [{ title: 'S', rows: [
+        { key: 'two words', label: 'bad', choices: [{ value: 'a' }] },
+        { key: 'LARP_OK', label: 'good', default: 'a', choices: [{ value: 'a' }] },
+      ] }],
+    }],
+  }));
+  assert.deepEqual(parsed.pages[0].sections[0].rows.map((row) => row.key), ['LARP_OK']);
+  assert.match(parsed.notes.join(' '), /not a launcher key/);
+});
+
+test('a when hides a row for the current values, and a variant swaps its note', () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{
+      title: 'X',
+      sections: [{ title: 'S', rows: [
+        { key: 'LARP_A', label: 'a', default: 'on', choices: [{ value: 'on' }, { value: 'off' }] },
+        {
+          key: 'LARP_B',
+          label: 'b',
+          note: 'base',
+          default: '1',
+          when: { key: 'LARP_A', equals: 'on' },
+          variants: [{ when: { key: 'LARP_A', equals: 'on' }, note: 'swapped' }],
+          choices: [{ value: '1' }],
+        },
+      ] }],
+    }],
+  }));
+  const [a, b] = parsed.pages[0].sections[0].rows;
+  assert.equal(layout.conditionHolds(b.when, { LARP_A: 'on' }), true);
+  assert.equal(layout.conditionHolds(b.when, { LARP_A: 'off' }), false);
+  assert.equal(layout.rowNote(b, { LARP_A: 'on' }), 'swapped');
+  assert.equal(layout.rowNote(b, { LARP_A: 'off' }), 'base');
+  assert.equal(a.key, 'LARP_A');
+});
+
+test('a file that is not JSON is an error, not a throw', () => {
+  const parsed = layout.parseLayout('{ nope');
+  assert.match(parsed.error, /could not be read/);
+  assert.deepEqual(parsed.pages, []);
+});
+
+test('a row with no choices is dropped', () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{ title: 'X', sections: [{ title: 'S', rows: [{ key: 'LARP_X', label: 'x' }] }] }],
+  }));
+  assert.deepEqual(parsed.pages[0].sections[0].rows, []);
+  assert.match(parsed.notes.join(' '), /no choices/);
+});
+
+test('layout.json is readable from disk on a path that does not exist', () => {
+  const parsed = layout.loadLayout(path.join(__dirname, 'nope.json'));
+  assert.match(parsed.error, /could not be read/);
+  assert.equal(fs.existsSync(path.join(__dirname, 'nope.json')), false);
+});
+
+test('the main process uses the same visibility test the page does', () => {
+  assert.equal(typeof layout.isRowVisible, 'function');
+  assert.equal(layout.isRowVisible({ when: { key: 'LARP_A', equals: 'on' } }, { LARP_A: 'on' }), true);
+  assert.equal(layout.isRowVisible({ when: { key: 'LARP_A', equals: 'on' } }, { LARP_A: 'off' }), false);
+  assert.equal(layout.isRowVisible({}, {}), true);
+});

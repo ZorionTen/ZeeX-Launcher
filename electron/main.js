@@ -5,17 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const configStore = require('./config');
-const {
-  SettingsDocument,
-  compose,
-  isRowVisible,
-  loadBaseline,
-  loadValues,
-  readLegacySettings,
-  sha256,
-  writeFileAtomic,
-} = require('./settings-store');
-const { allRows, loadLayout } = require('./layout');
+const { isRowVisible, loadLayout, allRows } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
 const gamePicker = require('./game-pick');
@@ -70,6 +60,9 @@ function writeStartupReport(force = false) {
   if (MEASURE) setTimeout(() => app.quit(), 600);
 }
 const SHOTS_MODE = process.argv.includes('--shots');
+// A verification hook (the packaged build included): save the panel, start Play once, write the
+// outcome beside launcher.json and quit. The game is detached, so it stays up after the launcher.
+const PLAY_ONCE = process.argv.includes('--play-once');
 const LAUNCHER_PAGE = {
   title: 'Launcher',
   subtitle: 'Startup behaviour and the folders it uses.',
@@ -94,7 +87,6 @@ const PORTABLE = selfUpdate.isPortable(process.env);
 let selfUpdater = null;
 let selfUpdateTimer = null;
 let homeProblem = '';
-let importedFile = '';
 let running = false;
 let launching = false;
 let pollTimer = null;
@@ -137,39 +129,18 @@ function setStatus(text, error = false) {
 // Rows for the pages on screen now. `keepEdits` carries edits already made in the panel over to
 // the new row set, so turning developer mode on or off never throws them away.
 //
-// A first run beside the earlier build's settings shows those settings, keys renamed: nothing is
-// written until Save, which writes them into this build's file while the engine's own carry-over
-// may not have run yet. The baseline stays what this build's file holds (no line at all), so the
-// panel says plainly that they are not saved here yet.
-function loadSettings({ keepStatus = false, keepEdits = false } = {}) {
-  let doc;
-  let warning = '';
-  try {
-    doc = SettingsDocument.read(where.settingsFile);
-  } catch (error) {
-    warning = `Could not read the settings file (${error.message}); showing the defaults.`;
-    doc = SettingsDocument.empty();
-  }
-  let source = doc;
-  let imported = null;
-  importedFile = '';
-  if (!doc.existed) {
-    for (const file of configStore.legacySettingsCandidates(process.env)) {
-      try {
-        imported = readLegacySettings(file);
-      } catch (error) {
-        imported = null; // an old file that cannot be read is simply not shown
-      }
-      if (imported) {
-        importedFile = file;
-        break;
-      }
-    }
-    if (imported) source = imported;
-  }
+// The values are launcher state in launcher.json, not the engine's own file (larp has no settings
+// file the panel can write). A row with nothing stored shows its default; the baseline is what is
+// stored, so Save is off until a row differs from it.
+function loadEngine({ keepStatus = false, keepEdits = false } = {}) {
   const previous = values;
   rows = pageRows();
-  const loaded = loadValues(source, rows);
+  const loaded = {};
+  for (const row of rows) {
+    const stored = config.engine[row.key];
+    const known = row.choices.some((choice) => choice.value === stored);
+    loaded[row.key] = known ? stored : row.default;
+  }
   const shown = {};
   for (const row of rows) {
     shown[row.key] = keepEdits && Object.prototype.hasOwnProperty.call(previous, row.key)
@@ -178,12 +149,8 @@ function loadSettings({ keepStatus = false, keepEdits = false } = {}) {
   }
   values = shown;
   initial = { ...loaded };
-  baseline = loadBaseline(doc, rows);
-  if (warning) setStatus(warning, true);
-  else if (imported) {
-    setStatus('Showing the settings of the earlier build; Save writes them to ' +
-      `${where.settingsFile}.`);
-  } else if (!keepStatus) setStatus(`Settings loaded from ${where.settingsFile}.`);
+  baseline = { ...loaded };
+  if (!keepStatus) setStatus(`Launch settings loaded from ${where.configFile}.`);
 }
 
 function refreshGameDir() {
@@ -216,7 +183,7 @@ function loadingSnapshot() {
     gameFound: false,
     engineInstalled: false,
     pickError: '',
-    settingsPath: where ? where.settingsFile : '',
+    configPath: where ? where.configFile : '',
     settingsFolder: where ? where.home : '',
     layoutError: null,
     layoutNotes: [],
@@ -245,7 +212,7 @@ function snapshot() {
     engineInstalled: gameFound && configStore.hasExe(gameDir),
     pickError: state.pickError,
     selfUpdate: selfUpdater ? selfUpdater.snapshot() : null,
-    settingsPath: where.settingsFile,
+    configPath: where.configFile,
     settingsFolder: where.home,
     layoutError: layout.error,
     layoutNotes: layout.notes,
@@ -265,10 +232,10 @@ function pushState() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Settings save
+// Launcher state save
 // ---------------------------------------------------------------------------------------
-// After a save the file holds what every visible row showed. A hidden row was not written:
-// its shown value goes back to what the file still holds, and its baseline stays as it was.
+// After a save launcher.json holds what every visible row showed. A hidden row was not written:
+// its shown value goes back to what was loaded, and its baseline stays as it was.
 function acceptSaved() {
   const shown = new Set(visibleRows().map((row) => row.key));
   for (const row of rows) {
@@ -281,55 +248,28 @@ function acceptSaved() {
   }
 }
 
+// The rows Play applies: only what the panel shows now (a developer row hidden by the toggle is
+// not injected into the child's environment).
+function engineState() {
+  const state = {};
+  for (const row of visibleRows()) state[row.key] = values[row.key];
+  return state;
+}
+
 function saveSettings() {
   if (!isDirty()) return { ok: true, wrote: false, message: 'No changes to save.' };
   const home = configStore.ensureHome(process.env);
   if (!home.ok) return { ok: false, error: home.error };
-  const previousHeld = { owned: config.heldOwned, hash: config.heldHash };
-  let result;
-  try {
-    const doc = SettingsDocument.read(where.settingsFile);
-    result = compose({
-      doc,
-      rows,
-      values,
-      baseline,
-      gameDir,
-      settingsHome: where.home,
-      legacyHome: where.legacyHome,
-      heldOwned: config.heldOwned,
-      heldHash: config.heldHash,
-    });
-  } catch (error) {
-    return { ok: false, error: `Could not read ${where.settingsFile}: ${error.message}` };
-  }
-  if (!result) {
-    acceptSaved();
-    return { ok: true, wrote: false, message: 'No changes to save.' };
-  }
-
-  // launcher.json goes first: a stale hash matches no text on disk and is inert.
-  config.heldOwned = result.heldOwnedAfter;
-  config.heldHash = result.heldOwnedAfter ? sha256(result.text) : '';
+  const previous = { ...config.engine };
+  config.engine = { ...config.engine, ...engineState() };
   try {
     configStore.writeConfig(config);
   } catch (error) {
-    // ownership is then simply not claimed; the settings write still goes ahead
-  }
-  try {
-    writeFileAtomic(where.settingsFile, result.text);
-  } catch (error) {
-    config.heldOwned = previousHeld.owned;
-    config.heldHash = previousHeld.hash;
-    try {
-      configStore.writeConfig(config);
-    } catch (ignored) {
-      // a stale hash matches no on-disk text
-    }
-    return { ok: false, error: `Could not write ${where.settingsFile}: ${error.message}` };
+    config.engine = previous;
+    return { ok: false, error: `Could not write ${where.configFile}: ${error.message}` };
   }
   acceptSaved();
-  return { ok: true, wrote: true, message: `Saved ${where.settingsFile}.` };
+  return { ok: true, wrote: true, message: `Saved ${where.configFile}.` };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -389,12 +329,13 @@ async function adoptGameDir(dir) {
   pushState();
 }
 
-// A staged engine (ZX.exe.new) is installed at once when there is no ZX.exe at all: a player who
-// has just asked for it should not have to close and reopen the launcher, and Play stays off for a
-// file that is not there. An update of an existing install stays staged for the next play.
+// A staged engine (zx\ZX.exe.new) is installed at once when there is no zx\ZX.exe at all: a
+// player who has just asked for it should not have to close and reopen the launcher, and Play
+// stays off for a file that is not there. An update of an existing install stays staged for the
+// next play.
 async function installStagedEngine() {
   if (!gameFound || configStore.hasExe(gameDir)) return false;
-  if (!fs.existsSync(path.join(gameDir, configStore.NEW_NAME))) return false;
+  if (!fs.existsSync(configStore.stagedExe(gameDir))) return false;
   try {
     await game.prepareLaunch(gameDir);
   } catch (error) {
@@ -529,6 +470,7 @@ async function saveAndPlay(customCommand = null) {
     try {
       const started = await game.launchGame({
         gameDir,
+        engine: engineState(),
         customCommand: config.customCommand,
       });
       running = true;
@@ -548,6 +490,30 @@ async function saveAndPlay(customCommand = null) {
 }
 
 // ---------------------------------------------------------------------------------------
+// --play-once: the verification hook, not a player's path.
+// ---------------------------------------------------------------------------------------
+async function playOnce() {
+  const result = await saveAndPlay(null);
+  const report = {
+    at: new Date().toISOString(),
+    gameDir,
+    engine: gameDir ? configStore.engineExe(gameDir) : '',
+    result,
+  };
+  try {
+    fs.writeFileSync(path.join(where.home, 'play-once.json'),
+      `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  } catch (error) {
+    // the stdout line still carries the outcome
+  }
+  process.stdout.write(`play-once ${JSON.stringify(report)}\n`);
+  setTimeout(() => {
+    quitting = true;
+    app.quit();
+  }, 1500);
+}
+
+// ---------------------------------------------------------------------------------------
 // Auto update
 // ---------------------------------------------------------------------------------------
 let updateBusy = false;
@@ -555,7 +521,7 @@ let updateBusy = false;
 async function runUpdateCheck({ quiet = false } = {}) {
   if (updateBusy || SHOTS_MODE || !gameFound) return;
   updateBusy = true;
-  if (!quiet) setStatus('Checking GitHub for a newer ZX.exe…');
+  if (!quiet) setStatus('Checking GitHub for a newer engine…');
   try {
     const result = await updater.checkForUpdate({
       gameDir,
@@ -638,9 +604,9 @@ async function startPanel() {
     layoutFile = fs.existsSync(beside) ? beside : embedded;
     layout = loadLayout(layoutFile);
     refreshGameDir();
-    loadSettings({ keepStatus: true });
+    loadEngine({ keepStatus: true });
   } catch (error) {
-    setStatus(`Could not read the settings: ${error.message}`, true);
+    setStatus(`Could not read the launch settings: ${error.message}`, true);
   } finally {
     panelReady = true;
     panelReadyResolve();
@@ -649,12 +615,8 @@ async function startPanel() {
   writeStartupReport();
   if (homeProblem) {
     setStatus(homeProblem, true);
-  } else if (importedFile && !gameFound) {
-    // The first thing an upgrading player should read: their picture is here, and Save keeps it.
-    setStatus('Showing the settings of the earlier build; Save writes them to ' +
-      `${where.settingsFile}.`);
   } else if (!gameFound) {
-    setStatus(`${configStore.EXE_NAME} is not in a game folder yet — choose the folder first.`, true);
+    setStatus('The game folder is not chosen yet — choose the folder first.', true);
   }
   if (win && !win.isDestroyed()) pushState();
   // The launcher's own update check: a few seconds after the window is up, and never in the way
@@ -783,8 +745,8 @@ function registerIpc() {
     return { ok: true };
   });
 
-  // The page set and the rows follow the toggle at once: no restart, and no write to the game's
-  // settings file (only launcher.json records the choice).
+  // The page set and the rows follow the toggle at once: no restart, and only launcher.json
+  // records the choice.
   ipcMain.handle('launcher:set-developer', (event, enabled) => {
     config.developer = !!enabled;
     try {
@@ -793,7 +755,7 @@ function registerIpc() {
       setStatus(`Could not save the launcher setting: ${error.message}`, true);
       return { ok: false };
     }
-    loadSettings({ keepStatus: true, keepEdits: true });
+    loadEngine({ keepStatus: true, keepEdits: true });
     setStatus(config.developer
       ? 'Developer mode on: engine tuning and diagnostics are shown.'
       : 'Developer mode off.');
@@ -882,19 +844,13 @@ function registerIpc() {
 // Screenshots (--shots): one PNG per page, then quit. Never launches the game.
 // The sandbox home decides what is shot: with no game folder the run writes first-run.png (the
 // game-executable modal); with developer mode off it writes player-general.png (and general-s.png
-// or general-x.png, per DARNER_MENU_CONSOLE in that home) plus launcher.png; with it on,
-// dev-advanced.png. The files are not changed; the game is not started.
+// or general-x.png, per the console profile that home stores) plus launcher.png; with it on,
+// dev-advanced.png. Nothing is changed; the game is not started.
 // ---------------------------------------------------------------------------------------
 async function captureShots() {
   const folder = path.join(app.getAppPath(), 'shots');
   fs.mkdirSync(folder, { recursive: true });
-  let profile = 'series-x';
-  try {
-    const doc = SettingsDocument.read(where.settingsFile);
-    profile = doc.get('DARNER_MENU_CONSOLE') === 'series-s' ? 'series-s' : 'series-x';
-  } catch (error) {
-    // an unreadable file means the default profile; the window already shows it
-  }
+  const profile = config.engine.console === 'series-s' ? 'series-s' : 'series-x';
   const shoot = async (name, index) => {
     await win.webContents.executeJavaScript('window.__zeexRefresh()');
     await win.webContents.executeJavaScript(`window.__zeexShowPage(${index})`);
@@ -1001,6 +957,7 @@ if (!gotLock) {
           if (config.autoUpdate) setTimeout(() => runUpdateCheck({ quiet: true }), 0);
         },
       });
+      if (PLAY_ONCE) await playOnce();
     });
   });
 

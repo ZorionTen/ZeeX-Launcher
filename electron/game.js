@@ -1,12 +1,22 @@
 'use strict';
 
-// Launch path: swap a staged ZX.exe in, end only this folder's running game, start play.
+// Launch path: swap a staged ZX.exe in under zx\, end only this folder's running game, start play.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 
-const { EXE_NAME, NEW_NAME, PENDING_NAME } = require('./config');
+const {
+  EXE_NAME,
+  GAME_EXE,
+  NEW_NAME,
+  PENDING_NAME,
+  engineDir,
+  engineExe,
+  pendingExe,
+  stagedExe,
+} = require('./config');
+const { consoleProfile, engineEnv } = require('./engine');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -27,8 +37,8 @@ function looksLikeProgram(file) {
   }
 }
 
-// The build that is replaced stays as ZX.exe.bak, so a bad staged swap can be undone.
-const MISSING_EXE = 'ZX.exe is missing — restore it from ZX.exe.bak in the game folder.';
+// The build that is replaced stays as zx\ZX.exe.bak, so a bad staged swap can be undone.
+const MISSING_EXE = 'zx\\ZX.exe is missing — restore it from zx\\ZX.exe.bak in the game folder.';
 
 function missingExeError() {
   const error = new Error(MISSING_EXE);
@@ -37,12 +47,13 @@ function missingExeError() {
 }
 
 async function swapIn(source, gameDir) {
-  const exe = path.join(gameDir, EXE_NAME);
+  fs.mkdirSync(engineDir(gameDir), { recursive: true });
+  const exe = engineExe(gameDir);
   const backup = `${exe}.bak`;
   let last = null;
   for (let attempt = 0; attempt < 12; attempt += 1) {
     try {
-      // Never discard the backup while it is the only copy of the game.
+      // Never discard the backup while it is the only copy of the engine.
       if (fs.existsSync(exe) && fs.existsSync(backup)) fs.unlinkSync(backup);
       if (fs.existsSync(exe)) {
         fs.renameSync(exe, backup);
@@ -80,26 +91,26 @@ async function swapIn(source, gameDir) {
   throw last || new Error('the file stayed locked');
 }
 
-// ZX-pending.exe (a hand-staged build) first, then an auto-update download.
+// zx\ZX-pending.exe (a hand-staged build) first, then an auto-update download.
 async function prepareLaunch(gameDir) {
   const notes = [];
-  const pending = path.join(gameDir, PENDING_NAME);
+  const pending = pendingExe(gameDir);
   if (fs.existsSync(pending)) {
     if (!looksLikeProgram(pending)) {
       throw new Error(`${PENDING_NAME} is empty or is not a program (no MZ header): ` +
-        `it was left alone and ${EXE_NAME} still runs.`);
+        `it was left alone and zx\\${EXE_NAME} still runs.`);
     }
     await swapIn(pending, gameDir);
-    notes.push(`${PENDING_NAME} was swapped in as ${EXE_NAME}.`);
+    notes.push(`${PENDING_NAME} was swapped in as zx\\${EXE_NAME}.`);
   }
-  const staged = path.join(gameDir, NEW_NAME);
+  const staged = stagedExe(gameDir);
   if (fs.existsSync(staged)) {
     if (!looksLikeProgram(staged)) {
       fs.unlinkSync(staged);
       throw new Error(`${NEW_NAME} is not a program (no MZ header): it was discarded.`);
     }
     await swapIn(staged, gameDir);
-    notes.push(`The downloaded ${EXE_NAME} was installed.`);
+    notes.push(`The downloaded ${EXE_NAME} was installed in zx\\.`);
   }
   return notes;
 }
@@ -164,39 +175,33 @@ async function waitForNoGame(gameDir, seconds) {
   return gameProcesses(gameDir).length === 0;
 }
 
-// Custom command: cmd.exe /c <text> in the game folder. Otherwise ZX.exe play, with the
-// switches below.
-// The child's environment is left alone but for two switches: the engine finds its own home
-// (%LOCALAPPDATA%\darner) and its own NVIDIA files, and runs its own carry-over from the
-// earlier build's folder. Setting DARNER_HOME here would read as "the player chose this folder"
-// and skip that carry-over, losing their picture settings; the launcher only honours a
-// DARNER_HOME the player set. Two pipeline workers: two shader builds at a time, because the
-// driver was reset once with the eight the engine picks by default.
-//
-// DARNER_NO_CONSOLE=1: the start is detached (a console program started hidden would pass the
-// hidden window state on to the game's own window, which then never appears), and the engine
-// closes the console window that detachment gives it before it makes any window of its own.
-const PIPELINE_WORKERS = 'DARNER_PIPELINE_WORKERS=2';
-
-function engineEnv() {
-  return { DARNER_UPDATE_CHECK: '0', DARNER_NO_CONSOLE: '1' };
-}
-
 // What is started, without starting it: the test drives this, launchGame runs it.
+//
+// The line is the engine's own: `zx\ZX.exe run <game>\game_scarlett_master.exe --execute
+// --console <profile>`, from the game folder (the title path is passed, so the game's data files
+// are found from it; zx\ is only there so the engine loads the system's newer msvcp140.dll).
 //
 // Detached, and not hidden: Windows maps detached to DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
 // which gives the console-subsystem child a console of its own (closed by the engine, see
-// DARNER_NO_CONSOLE above). `windowsHide` must stay off: it is STARTF_USESHOWWINDOW with
-// SW_HIDE, which the game's own top-level window inherits — the game then runs with no window at
-// all. Detached also keeps the game out of the launcher's process group, so closing the launcher
-// does not close it.
-function launchSpec({ gameDir, customCommand, env = process.env }) {
+// LARP_NO_CONSOLE below). `windowsHide` must stay off: it is STARTF_USESHOWWINDOW with SW_HIDE,
+// which the game's own top-level window inherits — the game then runs with no window at all.
+// Detached also keeps the game out of the launcher's process group, so closing the launcher does
+// not close it.
+function launchSpec({ gameDir, engine = {}, customCommand, env = process.env }) {
   const command = customCommand && customCommand.enabled ? String(customCommand.command || '').trim() : '';
   return {
-    file: command ? 'cmd.exe' : path.join(gameDir, EXE_NAME),
-    args: command ? ['/c', command] : ['play', '--set', PIPELINE_WORKERS],
+    file: command ? 'cmd.exe' : engineExe(gameDir),
+    args: command
+      ? ['/c', command]
+      : [
+          'run',
+          path.join(gameDir, GAME_EXE),
+          '--execute',
+          '--console',
+          consoleProfile(engine),
+        ],
     cwd: gameDir,
-    env: { ...env, ...engineEnv() },
+    env: engineEnv(engine, { gameDir, env }),
     kind: command ? 'command' : 'game',
     detached: true,
     windowsHide: false,
@@ -204,8 +209,8 @@ function launchSpec({ gameDir, customCommand, env = process.env }) {
   };
 }
 
-function launchGame({ gameDir, customCommand }) {
-  const spec = launchSpec({ gameDir, customCommand });
+function launchGame({ gameDir, engine = {}, customCommand }) {
+  const spec = launchSpec({ gameDir, engine, customCommand });
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -230,7 +235,6 @@ function launchGame({ gameDir, customCommand }) {
 }
 
 module.exports = {
-  PIPELINE_WORKERS,
   engineEnv,
   gameProcesses,
   killProcesses,

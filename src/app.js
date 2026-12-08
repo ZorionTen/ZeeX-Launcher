@@ -1,12 +1,11 @@
 'use strict';
 
 // Renderer: builds every page from layout.json, keeps the chosen values locally, and
-// asks the main process to read/write the settings file. No framework, no bundler.
+// asks the main process to keep the launch settings. No framework, no bundler.
 
 import { hasUnsavedChanges } from './dirty.mjs';
 
 const api = window.zeex;
-const KEEP_PREFIX = '\u0001';
 
 const icons = {
   general:
@@ -51,14 +50,6 @@ let commandInput = null;
 let pickDismissed = false;
 let lastSelfKey = '';
 
-const isKeep = (token) => typeof token === 'string' && token.startsWith(KEEP_PREFIX);
-const keepValue = (token) => (isKeep(token) ? token.slice(KEEP_PREFIX.length) : token);
-
-function baseName(token) {
-  const parts = String(token || '').split(/[\\/]/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : '';
-}
-
 function rowRows() {
   const all = [];
   for (const page of state.pages) {
@@ -69,8 +60,8 @@ function rowRows() {
   return all;
 }
 
-// The console control writes a game setting like a row does, so it counts for the dirty
-// indicator too. The main process carries the same row.
+// The console control is tracked for unsaved changes like a row: same key, options and default.
+// The main process carries the same row.
 function consoleRow(page) {
   const control = page && page.console;
   if (!control) return null;
@@ -79,16 +70,12 @@ function consoleRow(page) {
     label: control.title,
     note: '',
     default: control.default,
-    emptyIs: null,
-    kind: null,
     when: null,
     variants: [],
     choices: (control.options || []).map((option) => ({
       value: option.value,
       text: option.label,
-      set: {},
     })),
-    setKeys: [],
   };
 }
 
@@ -131,10 +118,7 @@ function rowNote(row) {
 function shownLabel(row, token) {
   const choice = row.choices.find((item) => item.value === token);
   if (choice) return choice.text;
-  let what = isKeep(token) ? keepValue(token) : token;
-  if (row.kind === 'streams' || row.kind === 'dump') what = baseName(what);
-  if (!what) what = '(empty)';
-  return `keep what F1 saved: ${what}`;
+  return String(token || '(empty)');
 }
 
 // A row with a `when` is shown only while its condition holds for the current values.
@@ -154,8 +138,8 @@ function visibleKeys() {
   return keys;
 }
 
-// The Save button follows exactly what a save would write: off while the panel matches the file,
-// on while anything visible differs, and off again once a save has written it.
+// The Save button follows exactly what a save would write: off while the panel matches the stored
+// values, on while anything visible differs, and off again once a save has written it.
 function updateDirty() {
   const changed = hasUnsavedChanges(trackedRows(), values, state.baseline || {}, isRowVisible);
   el.dirtyText.hidden = !changed;
@@ -419,23 +403,11 @@ function buildSelect(row) {
   return wrap;
 }
 
-// A choice can write other keys too (the console profile's resolution, for one). The rows
-// that own those keys follow along, so the panel never shows two answers for one line.
+// A row that just came into view shows what was loaded, not an earlier edit of it.
 function applyChange(row, value) {
   const before = visibleKeys();
   values[row.key] = value;
   api.setValue(row.key, value);
-  const choice = row.choices.find((item) => item.value === value);
-  let followed = false;
-  for (const [key, token] of Object.entries((choice && choice.set) || {})) {
-    if (key === row.key) continue;
-    const sibling = rowRows().find((item) => item.key === key && isRowVisible(item));
-    if (!sibling) continue;
-    values[key] = token;
-    api.setValue(key, token);
-    followed = true;
-  }
-  // A row that just came into view shows what the file holds, not an earlier edit of it.
   let appeared = false;
   for (const key of visibleKeys()) {
     if (before.has(key)) continue;
@@ -444,7 +416,7 @@ function applyChange(row, value) {
     appeared = true;
   }
   updateDirty();
-  const rerender = followed || appeared ||
+  const rerender = appeared ||
     rowRows().some((item) => item.when && item.when.key === row.key);
   if (rerender) renderPage();
   return rerender;
@@ -877,7 +849,7 @@ async function boot() {
   values = { ...state.values };
   wire();
   // The shell is on the screen now; the panel itself arrives with the first full state, which the
-  // main process pushes as soon as the game folder and the settings file have been read.
+  // main process pushes as soon as the game folder and launcher.json have been read.
   if (!state.loading) {
     lastSelfKey = state.selfUpdate
       ? `${state.selfUpdate.phase}|${state.selfUpdate.latest}|${state.selfUpdate.progress}`
@@ -895,7 +867,7 @@ async function boot() {
     showPage(index);
     return true;
   };
-  // Used by the --shots harness after it edits the sandbox settings file: re-read it.
+  // Used by the --shots harness after it edits the sandbox launcher.json: re-read it.
   window.__zeexRefresh = async () => {
     state = { ...state, ...(await api.getState()) };
     values = { ...state.values };

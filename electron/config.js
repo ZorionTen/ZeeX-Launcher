@@ -1,13 +1,17 @@
 'use strict';
 
-// launcher.json: the launcher's own state, kept beside the game's settings.
-// %LOCALAPPDATA%\darner\launcher.json (DARNER_HOME wins when the player set one).
+// launcher.json: the launcher's own state, and the engine rows applied to the spawn environment.
+// %LOCALAPPDATA%\darner\launcher.json (ZEEX_HOME wins when one is set).
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const EXE_NAME = 'ZX.exe';
+// The engine lives in <game>\zx\, not beside the title: the game ships an old msvcp140.dll and
+// Windows resolves a DLL from the executable's own folder first, so an engine in the game root
+// loads the game's copy and dies on its first frames.
+const ENGINE_DIR = 'zx';
 const PENDING_NAME = 'ZX-pending.exe';
 const NEW_NAME = 'ZX.exe.new';
 const DUMP_DIR = 'shaders-dump';
@@ -15,12 +19,13 @@ const DUMP_DIR = 'shaders-dump';
 const WINDOW_DEFAULT = { width: 1000, height: 740 };
 const WINDOW_MIN = { width: 900, height: 640 };
 
-// The engine's home: the folder the player named in DARNER_HOME, else %LOCALAPPDATA%\darner —
-// the same folder the engine itself uses, so its own carry-over from %LOCALAPPDATA%\victory runs
-// (a DARNER_HOME the launcher set itself would make the engine take the folder as chosen and
-// skip that carry-over).
+// A key the panel may keep: the console profile, or a LARP_ environment variable.
+const ENGINE_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+// The launcher's own folder. It keeps the name earlier versions used, so the game folder and the
+// window position carry over; the engine has its own folders and never reads this one.
 function homeFrom(env) {
-  const named = env.DARNER_HOME;
+  const named = env.ZEEX_HOME;
   if (named && named.trim()) {
     const value = named.trim();
     // A Windows path handed to a test runner on another OS stays a Windows path.
@@ -32,75 +37,28 @@ function homeFrom(env) {
 
 function paths(env = process.env) {
   const home = homeFrom(env);
-  const named = !!(env.DARNER_HOME && env.DARNER_HOME.trim());
   const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  // The folder the layer used before this build; read for the game folder and the settings the
-  // first run shows. Never written, and moved whole into the home by ensureHome.
+  // The folder the layer used before this launcher; read for the game folder only. Never written.
   const legacy = path.join(localAppData, 'victory');
   return {
     home,
-    named,
     configFile: path.join(home, 'launcher.json'),
-    settingsFile: path.join(home, 'darner-settings.txt'),
     tokenFile: path.join(home, 'gh-token.txt'),
-    nvidiaDir: path.join(home, 'nvidia-sdk'),
     gameDirFile: path.join(home, 'game-dir.txt'),
     legacyHome: legacy,
-    legacySettingsFile: path.join(legacy, 'victory-settings.txt'),
     legacyConfigFile: path.join(legacy, 'launcher.json'),
     legacyGameDirFile: path.join(legacy, 'game-dir.txt'),
     legacyIni: path.join(legacy, 'panel.ini'),
   };
 }
 
-function isDirectory(dir) {
-  try {
-    return fs.statSync(dir).isDirectory();
-  } catch (error) {
-    return false;
-  }
-}
-
-// A junction (or a directory link) from the old path to the new one, so a tool that still writes
-// to %LOCALAPPDATA%\victory reaches the same files. Best effort: the move is the part that counts.
-function linkHome(at, to) {
-  try {
-    fs.symlinkSync(to, at, 'junction');
-    return true;
-  } catch (error) {
-    return false;
-  }
-}
-
-// Makes the home exist the way the engine's own first start does it: the earlier build's folder
-// becomes this one, whole and once, and the old path is left as a link. Creating an empty folder
-// here would tell the engine there is nothing to carry over — the player's saves, cache, NVIDIA
-// files and token would stay behind in %LOCALAPPDATA%\victory for good.
-//
-// A folder a running game holds cannot be moved: then nothing is created and the caller says so
-// (close the game, reopen the launcher) rather than leaving an empty folder in the way.
+// The launcher's folder, made if need be. Nothing is moved into it: the engine's folders
+// (%LOCALAPPDATA%\victory for the NVIDIA files and the prompt atlas, %LOCALAPPDATA%\larp for its
+// own data) are the engine's to keep.
 function ensureHome(env = process.env) {
   const where = paths(env);
-  const result = { ok: true, home: where.home, moved: false, linked: false, code: '', error: '' };
+  const result = { ok: true, home: where.home, code: '', error: '' };
   try {
-    if (fs.existsSync(where.home)) return result;
-    // A folder the player named is their own: never moved into (the engine skips it too).
-    if (!where.named && isDirectory(where.legacyHome)) {
-      try {
-        fs.renameSync(where.legacyHome, where.home);
-      } catch (error) {
-        return {
-          ...result,
-          ok: false,
-          code: error.code || 'MOVE_FAILED',
-          error: `Could not move ${where.legacyHome} to ${where.home} (${error.message}). ` +
-            'Close the game, then reopen the launcher. Nothing was changed or created.',
-        };
-      }
-      result.moved = true;
-      result.linked = linkHome(where.legacyHome, where.home);
-      return result;
-    }
     fs.mkdirSync(where.home, { recursive: true });
     return result;
   } catch (error) {
@@ -124,16 +82,6 @@ function ensuredHome(env = process.env) {
   return result;
 }
 
-// Where the settings the first run shows may be: inside the home first (a folder ensureHome moved
-// whole brings victory-settings.txt with it, and the engine's own carry-over reads it there), then
-// the old folder itself (the player named a folder of their own, so nothing was moved).
-function legacySettingsCandidates(env = process.env) {
-  const where = paths(env);
-  const list = [path.join(where.home, 'victory-settings.txt')];
-  if (!list.includes(where.legacySettingsFile)) list.push(where.legacySettingsFile);
-  return list;
-}
-
 function defaultConfig() {
   return {
     gameDir: '',
@@ -141,8 +89,9 @@ function defaultConfig() {
     developer: false,
     customCommand: { enabled: false, command: '' },
     window: { ...WINDOW_DEFAULT },
-    heldOwned: false,
-    heldHash: '',
+    // The panel's rows, by key: the console profile and the LARP_* variables Play sets. An
+    // absent key means the row's own default, which is what Play applies anyway.
+    engine: {},
     lastUpdateCheck: '',
     update: null,
   };
@@ -152,6 +101,17 @@ function numberIn(value, min, max, fallback) {
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;
   return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function normalizeEngine(raw) {
+  const engine = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return engine;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!ENGINE_KEY.test(key)) continue;
+    if (typeof value !== 'string' && typeof value !== 'number') continue;
+    engine[key] = String(value);
+  }
+  return engine;
 }
 
 // Fills a parsed object with the defaults, discarding anything of the wrong shape.
@@ -175,8 +135,7 @@ function normalizeConfig(raw) {
       width: numberIn(win.width, WINDOW_MIN.width, 6000, WINDOW_DEFAULT.width),
       height: numberIn(win.height, WINDOW_MIN.height, 4000, WINDOW_DEFAULT.height),
     },
-    heldOwned: !!raw.heldOwned,
-    heldHash: typeof raw.heldHash === 'string' ? raw.heldHash : '',
+    engine: normalizeEngine(raw.engine),
     lastUpdateCheck: typeof raw.lastUpdateCheck === 'string' ? raw.lastUpdateCheck : '',
     update: update && typeof update.sha256 === 'string'
       ? {
@@ -266,16 +225,33 @@ function writeGameDirFile(dir, env = process.env) {
   return where.gameDirFile;
 }
 
+// Where the engine is: <game>\zx\ZX.exe.
+function engineDir(gameDir) {
+  return path.join(gameDir, ENGINE_DIR);
+}
+
+function engineExe(gameDir) {
+  return path.join(engineDir(gameDir), EXE_NAME);
+}
+
+function stagedExe(gameDir) {
+  return path.join(engineDir(gameDir), NEW_NAME);
+}
+
+function pendingExe(gameDir) {
+  return path.join(engineDir(gameDir), PENDING_NAME);
+}
+
 function hasExe(folder) {
   try {
-    return !!folder && fs.existsSync(path.join(folder, EXE_NAME));
+    return !!folder && fs.existsSync(engineExe(folder));
   } catch (error) {
     return false;
   }
 }
 
 // The game the engine runs. The folder is only a game folder while this file is in it; the
-// engine's own ZX.exe may not be there yet (the first play downloads it).
+// engine's own zx\ZX.exe may not be there yet (the first play downloads it).
 const GAME_EXE = 'game_scarlett_master.exe';
 
 function hasGame(folder) {
@@ -330,24 +306,29 @@ function resolveGameDir(config, env = process.env) {
 
 module.exports = {
   DUMP_DIR,
+  ENGINE_DIR,
+  ENGINE_KEY,
   EXE_NAME,
   GAME_EXE,
-  ensureHome,
-  ensuredHome,
   NEW_NAME,
   PENDING_NAME,
   WINDOW_DEFAULT,
   WINDOW_MIN,
   defaultConfig,
+  engineDir,
+  engineExe,
+  ensureHome,
+  ensuredHome,
   gameDirFromExe,
   hasExe,
   hasGame,
-  legacySettingsCandidates,
   normalizeConfig,
   paths,
+  pendingExe,
   readConfig,
   readGameDirFile,
   resolveGameDir,
+  stagedExe,
   writeConfig,
   writeGameDirFile,
 };

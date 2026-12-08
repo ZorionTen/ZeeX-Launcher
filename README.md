@@ -1,20 +1,20 @@
 # ZeeX — VI Launcher
 
-A small Electron panel that edits the ZeeX engine's settings and starts the game. Values are
-written to the same `darner-settings.txt` the in-game F1 menu uses, so either place can change
-them.
+A small Electron panel that keeps the ZeeX engine's launch settings and starts the game. The
+rows are **launcher state** in `launcher.json`, applied as `LARP_*` environment variables when
+**Play** starts the engine; larp has no settings file the panel can write (its
+`data\<title>\settings.ini` is the in-game menu's).
 
 ## Download
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.3.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZeeX-Launcher-Setup-1.0.5.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
-Both write the same files — `<home>\launcher.json` and the engine's `darner-settings.txt` — and
-neither keeps anything beside the executable. A `layout.json` next to `ZLauncher.exe` overrides
-the embedded panel for the portable build; the installed build uses the copy inside its `app.asar`
-(its install folder has no `layout.json`).
+Both write the same file — `<home>\launcher.json` — and neither keeps anything beside the
+executable. A `layout.json` next to `ZLauncher.exe` overrides the panel shipped inside the app;
+the installed build uses the embedded copy (its install folder has no `layout.json`).
 
 The portable is much bigger than the installer (300 MB against 96 MB): the unpack is what costs
 time, and an uncompressed payload is copied rather than decompressed. Extracting the unpacked
@@ -23,35 +23,22 @@ is not shipped as a download.
 
 ## Where it writes
 
-Everything lives in the engine's home, `%LOCALAPPDATA%\darner\` — unless the player has set
-`DARNER_HOME`, which the launcher follows like the engine does. The launcher never sets it: a
-`DARNER_HOME` the launcher chose itself would read as "the player picked this folder" to the
-engine, and the engine would skip carrying the earlier build's settings over:
+The launcher's own folder is `%LOCALAPPDATA%\darner\` (or `ZEEX_HOME`, if set). The name is kept
+from earlier versions so the game folder and the window position carry over. The engine's
+folders are its own and are never moved or written by the launcher:
 
-| File | Purpose |
-| --- | --- |
-| `darner-settings.txt` | The engine settings. |
-| `launcher.json` | The launcher's own state: game folder, window bounds, update record, custom command, auto-update toggle. |
-| `game-dir.txt` | The chosen game folder, shared with other tools. |
-| `gh-token.txt` | Optional GitHub token for update checks (only needed if GitHub starts rate-limiting anonymous calls). |
-| `nvidia-sdk\` | Where the engine finds NVIDIA's Streamline, DLSS and frame generation files. |
+| File / folder | Owner | Purpose |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\darner\launcher.json` | launcher | Game folder, window bounds, the panel's rows, update record, custom command, toggles. |
+| `%LOCALAPPDATA%\darner\game-dir.txt` | launcher | The chosen game folder, shared with other tools. |
+| `%LOCALAPPDATA%\darner\gh-token.txt` | launcher | Optional GitHub token for the engine release check. |
+| `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`) and the prompt atlas (`input_icons_kbm.gfx`). |
+| `%LOCALAPPDATA%\larp\` | engine | Its own data, saves, settings and logs. |
+| `<game>\zx\` | engine | `ZX.exe` and the staged updates. |
 
-The earlier build kept its files in `%LOCALAPPDATA%\victory\`. On the first start — before
-anything is written — the launcher does what the engine's own first start does: that folder is
-**moved whole** to `%LOCALAPPDATA%\darner` and left behind as a junction, so the old path still
-reaches the saves, cache, NVIDIA files and token. Nothing is created when the folder cannot be
-moved (the game is running): the window then says "close the game, then reopen the launcher"
-instead of leaving an empty folder that would make the engine skip its own carry-over. A folder
-named in `DARNER_HOME` is the player's own and is never moved into.
-
-The game folder is read from the old folder once, when the new folder does not name one yet (its
-`launcher.json`, its `game-dir.txt`, then its legacy `panel.ini`).
-
-On a first run — no `darner-settings.txt` yet, but a `victory-settings.txt` in that folder — the
-panel shows the old file's values, keys renamed (`VICTORY_` → `DARNER_`, same values), and writes
-nothing. Save writes them into `darner-settings.txt`, so a player who saves before the engine's
-own carry-over has run keeps their picture settings. The values are shown, not saved: the panel
-says there are unsaved changes until Save is pressed, which is exactly true.
+The game folder is read from `launcher.json`, then `game-dir.txt`, then the folder the earlier
+build kept (%LOCALAPPDATA%\victory), then its old `panel.ini`; with nothing found the first-run
+picker asks for `game_scarlett_master.exe`.
 
 ## First run: the game executable
 
@@ -60,60 +47,107 @@ and the folder it is in becomes the game folder. The panel stays behind a modal 
 answered or put aside; the header's **Choose game…** link opens the same picker. A file of
 another name is refused ("That is not the game executable — the engine runs
 `game_scarlett_master.exe`") and the picker opens again. Cancelling leaves the panel open with
-"Not chosen yet" and Save and play off.
+"Not chosen yet" and Play off.
 
-`ZX.exe` is not required in that folder: choosing a folder without it starts the update check at
-once, downloads the engine and installs it there ("Downloading the engine…", then "The engine was
-installed; Save and play starts it."), so Play works without a restart. If the download cannot be
-made — no network, a failed digest — Play stays off and the
-status says why; a staged `ZX.exe.new` from an earlier run is installed at the next start.
+`zx\ZX.exe` is not required in that folder: choosing a folder without it starts the update check
+at once, downloads the engine into `zx\` and installs it there ("Downloading the engine…", then
+"The engine was installed; Save and play starts it."), so Play works without a restart. If the
+download cannot be made — no network, a failed digest — Play stays off and the status says why;
+a staged `zx\ZX.exe.new` from an earlier run is installed at the next start.
 
 ## When things are saved
 
-Game settings are written **only** by **Save** or **Save and play**. Editing a row changes the
-panel, not the file, until one of those is pressed; the unsaved-changes marker shows when
-the panel differs from the file.
+The panel's rows are written **only** by **Save** or **Save and play**, into `launcher.json`.
+Editing a row changes the panel, not the file, until one of those is pressed; the
+unsaved-changes marker and the disabled/enabled Save button follow exactly that difference.
 
-Launcher settings apply **immediately**: the auto-update toggle is stored as soon as it is
-flipped, and the custom command is stored on every keystroke (and on change/blur). Save and
-play reads the command field at the moment of the click, so a value typed just before the
-click is the one that launches.
+Launcher settings apply **immediately**: the auto-update and developer toggles are stored as soon
+as they are flipped, and the custom command is stored on every keystroke (and on change/blur).
+Save and play reads the command field at the moment of the click, so a value typed just before
+the click is the one that launches.
 
-The game folder is resolved in this order: `launcher.json` → `game-dir.txt` → the folder the
-earlier build kept → nothing. With nothing found the header shows "Not chosen yet" and the
-Choose… button. Choosing a folder writes both `launcher.json` and `game-dir.txt`.
-
-A save also writes `DARNER_MENU_SETTINGS_VERSION=2` beside its rows: without that line the
-engine reads the file as an older format and asks, at the next start, whether it may drop the
-engine switches so its own defaults apply — the very switches this panel sets.
+**Play** applies the panel's current rows (saved or not) as the child's environment, so a preset
+can be tried without saving it.
 
 ## What it starts
 
-**Save and play** runs, in the game folder:
+**Save and play** runs, with the game folder as the working directory:
 
 ```
-ZX.exe play --set DARNER_PIPELINE_WORKERS=2
+zx\ZX.exe run "<game>\game_scarlett_master.exe" --execute --console series-s
 ```
 
-with one variable added to the child's environment:
+(or `--console series-x`, from the console card). The engine lives in `zx\` because the game
+ships an old `msvcp140.dll` and Windows resolves a DLL from the executable's own folder first;
+the title path is still the one in the game folder, so its data files are found from there.
+
+The child's environment is exactly the panel, with every `LARP_*` in the launcher's own
+environment removed first. Always set:
 
 | Variable | Value | Why |
 | --- | --- | --- |
-| `DARNER_UPDATE_CHECK` | `0` | The engine's own release check stays off; the launcher's check is the one update path. |
+| `LARP_NO_CONSOLE` | `1` | The engine closes the console window a detached start gives it before it makes any window of its own. |
+| `LARP_SHADER_REPLACE` | `<game>\shader-replace` | Mandatory: the engine refuses to start without a replacement shaders folder. |
+| `LARP_DLSS_PATH` | `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` | Where larp loads the NVIDIA models from. |
+| `LARP_SKIP_PIPELINES` | the measured list of 48 shader hashes | The pipelines the merged tree measured with; their draws are dropped rather than waiting for a translation the card rejects. The list is the one in the game's own `PLAY - keep saves.cmd`. |
 
-Nothing else is set. The engine uses `%LOCALAPPDATA%\darner` for its settings, saves and logs,
-finds its own `nvidia-sdk`, and carries the earlier build's `%LOCALAPPDATA%\victory` over on its
-own — a `DARNER_HOME` in the environment would tell it the folder was chosen and skip that. A
-`DARNER_HOME` the player set is passed on untouched (the launcher reads it too).
+And from the rows (General):
 
-`DARNER_PIPELINE_WORKERS=2` keeps two shader builds running at a time: the engine's default
-(eight) reset the graphics driver once.
+| Variable | Values | Notes |
+| --- | --- | --- |
+| `LARP_RESOLUTION` | `3840x2160`, `5120x1440`, `3440x1440`, `2560x1440`, `1920x1080`, `1664x936`, `1280x720` | Output size: window, back buffers and the targets sized from it. |
+| `LARP_UPSCALER` | `off`, `dlss`, `fsr` | The tree also accepts `dittosr`, which needs its own folder and ini; the panel does not offer it. |
+| `LARP_UPSCALER_SCALE` | `native`, `ultra quality`, `quality`, `balanced`, `performance`, `ultra performance` | The spaces are part of the accepted names. |
+| `LARP_FRAME_GENERATION` | `off`, `2x`, `3x`, `4x`, `5x`, `6x` | Needs an upscaler. |
+| `LARP_FRAME_RATE` | `30`, `40`, `60` | The engine has no "none" choice in its menu; leaving it unset is the only uncapped state, and the panel always pins one. |
+| `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off. |
+| `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Set only while the prompt atlas row is On. |
 
-The game is started detached, with `DARNER_NO_CONSOLE=1` in its environment: the engine closes the
-console window that a detached start gives it before it makes any window of its own, so the player
-sees the game, and closing the launcher does not close it. The launcher must not spawn the game
-hidden: a hidden start (`windowsHide`) passes the hidden state on to the game's own window, which
-then never appears.
+The game is started detached, with `windowsHide` **off**: a hidden start
+(`STARTF_USESHOWWINDOW`/`SW_HIDE`) is inherited by the game's own top-level window, which then
+never appears. Detached also keeps the game out of the launcher's process group, so closing the
+launcher does not close it.
+
+A custom launch command (developer mode) runs `cmd.exe /c <text>` in the game folder instead of
+the `zx\ZX.exe` line, with the same environment.
+
+## The rows
+
+The player's page is General:
+
+| Row | Variable | What it sets |
+| --- | --- | --- |
+| Console mode | `--console` | Series S (1080p) or Series X (1440p). |
+| Output resolution | `LARP_RESOLUTION` | 1080p, 1440p, 4K, the ultrawide sizes, 936p or 720p. |
+| Upscaler | `LARP_UPSCALER` | The title's own (off), DLSS or FSR. |
+| Upscaler scale | `LARP_UPSCALER_SCALE` | native, ultra quality, quality, balanced, performance, ultra performance. |
+| Frame generation | `LARP_FRAME_GENERATION` | off, 2x–6x. |
+| Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
+| Sharpness | `LARP_SHARPENING` | 0 to 1 after the upscale. |
+| Button prompts | `LARP_REPLACE_STREAMS` | The enhanced keyboard-and-gamepad atlas, or the game's own icons. |
+
+Developer mode adds Advanced, with the diagnostics that have a reader in this tree:
+
+| Row | Variable | What it does |
+| --- | --- | --- |
+| Log filter | `LARP_LOG` | `info` (default, unset), `debug`, `warn`, `error`. Debug/trace only show in a diagnostics build. |
+| Performance overlay | `LARP_PERF_OVERLAY` | Off, small (`mini`) or medium (`1`). |
+| Shaders dumped to disk | `LARP_SHADER_SAVE` | Writes each shader and its translation to `<game>\shaders-dump`. |
+| D3D12 debug layer | `LARP_D3D12_DEBUG` | Validation layer where the SDK has it. |
+| Card times | `LARP_CARD_TIMES` | Per-frame card time by what ran, at exit. |
+| Name GPU objects | `LARP_NAME_OBJECTS` | Names objects so a crash report or capture says which one failed. |
+
+Rows of the old Darner panel that were replaced: the DLSS mode and its fixed internal heights
+(now the engine computes the render size from the upscaler and scale), the output resolution,
+frame generation, frame rate, sharpness, and the prompt atlas.
+
+Rows that were dropped: texture detail, texture memory share, wait-for-missing-pipelines (and
+the held-frame limit it wrote), the shader optimiser mask, pre-render ahead, frame-generation
+technology, fullscreen, mouse and keyboard, vehicle auto-centre and the on-screen stats line.
+Most have no reader in this tree (texture room, waits, the bisect-only shader mask, sweep-ahead);
+the rest (`LARP_TEXTURE_DETAIL`, `LARP_FRAME_GENERATOR`, `LARP_CONTROLS`,
+`LARP_VEHICLE_AUTO_CENTER`, `LARP_DISPLAY_MODE`) exist but are not part of the requested panel,
+and the stats line is replaced by the layer's own performance overlay.
 
 ## Updates
 
@@ -129,40 +163,42 @@ The **portable** build has no installer to run, so it does not update itself: th
 the GitHub API what the newest tag is and its button opens the release page. Download the new
 portable by hand.
 
-The version shown in the card (`ZeeX Launcher 1.0.4`) is `app.getVersion()`, so a stale install is
-visible at a glance. The engine's own check (`ZX.exe`) is separate and unchanged.
+The version shown in the card (`ZeeX Launcher 1.0.5`) is `app.getVersion()`, so a stale install
+is visible at a glance. The engine's own check is separate.
 
-**One-time step:** a launcher older than 1.0.4 has no self-updater. Install
-`ZeeX-Launcher-Setup-1.0.4.exe` by hand once; from then on the card keeps it current. Each
-release must publish `latest.yml` next to the setup exe (`npm run dist` writes it) — without it
-the updater cannot see the version.
+The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named
+`ZX.exe`. It downloads to `<game>\zx\ZX.exe.new`; the next play swaps it in, keeping the previous
+build as `zx\ZX.exe.bak`. A hand-staged `zx\ZX-pending.exe` is installed the same way on the next
+launch. The repository constant lives in `electron/updater.js`. `ZorionTen/StarX` is public, so
+no token is required; one can still be given in `gh-token.txt` or `ZEEx_GH_TOKEN` for a
+rate-limited network.
+
+**One-time step:** a launcher older than 1.0.4 has no self-updater. Install a 1.0.4-or-newer
+setup by hand once; from then on the card keeps it current. Each release must publish
+`latest.yml` next to the setup exe (`npm run dist` writes it) — without it the updater cannot see
+the version.
 
 ## Developer mode
 
 The Launcher page's **STARTUP** card has a **Developer mode** switch, off by default and saved in
 `launcher.json` the moment it is flipped (no restart). It only decides what the panel shows; it
-never writes to `darner-settings.txt`.
+never changes the engine's files.
 
-- **Off** the sidebar is **General** and **Launcher**, and General carries the player's rows:
-  console profile, DLSS, output resolution, frame generation and its technology, frame rate cap,
-  fullscreen, and sharpness. The custom launch command is hidden too.
-- **On** the **Advanced** page appears (performance, prompts and input, diagnostics) with a note
-  that it is for support, and the custom launch command appears under **CUSTOM LAUNCH** on the
-  Launcher page.
+- **Off** the sidebar is **General** and **Launcher**, and General carries the player's rows. The
+  custom launch command is hidden too.
+- **On** the **Advanced** page appears (the diagnostics above) with a note that it is for
+  support, and the custom launch command appears under **CUSTOM LAUNCH** on the Launcher page.
 
-Rows of a hidden page are never loaded, so Save cannot write a tuning setting the player did not
-see; and a hidden row's line in the file is left exactly as it is.
+Rows of a hidden page are not applied: Play builds the environment from the rows on screen, so a
+diagnostic the player did not see is not injected.
 
 ## Launcher settings
 
-- **Auto update** — checks GitHub for a newer `ZX.exe` on start and downloads it; the update
-  installs on the next play. The repository is the `REPO` constant in `electron/updater.js`
-  (`ZorionTen/StarX`); the repository is public, so the check needs no token — one can still
-  be given in `gh-token.txt` or `ZEEx_GH_TOKEN` for a rate-limited network. Without one GitHub answers
-  "not found" and the check is skipped.
+- **Auto update** — checks GitHub for a newer engine `ZX.exe` on start and downloads it into
+  `zx\`; the update installs on the next play.
 - **Custom launch command** — run a command or `.cmd`/`.ps1`/`.exe` path instead of the
-  `ZX.exe play` line above, with the game folder as the working directory. Leave the switch
-  off to use the normal launch.
+  `zx\ZX.exe run` line, with the game folder as the working directory. Leave the switch off to
+  use the normal launch.
 
 ## layout.json
 
@@ -170,8 +206,8 @@ The panel is data-driven: `src/layout.json` decides the pages, sections, rows an
 `electron/layout.js` parses it and never throws — a broken file shows an error banner, and
 individual bad rows are dropped and named in the banner while the rest still work.
 
-A `layout.json` placed **beside** `ZLauncher.exe` overrides the copy embedded in the app, so
-the panel can be adjusted without rebuilding. If no file is beside the exe, the embedded
+A `layout.json` placed **beside** `ZLauncher.exe` overrides the copy embedded in the app, so the
+panel can be adjusted without rebuilding. If no file is beside the exe, the embedded
 `src/layout.json` is used as the fallback (this is also what happens in `npm start`).
 
 Schema:
@@ -179,49 +215,17 @@ Schema:
 - `pages[]` — `title`, `subtitle`, optional `subtitles` (a map from console value to subtitle),
   optional `console`, and `sections[]`.
 - `sections[]` — `title`, optional `hint`, and `rows[]`.
-- `rows[]` — `key` (must be a `DARNER_` key), `label`, `note`, `default`, optional
-  `kind` (`streams` or `dump`, which shortens keep-values to a file name), optional `when`,
-  optional `variants`, and `choices[]`.
-- `console` — one radio-style control per page: `key`, `title`, `default`, and
-  `options[]` of `{ value, label, detail }`. It writes a game setting like a row does.
-- `when` — `{ "key": "DARNER_…", "equals": "value" }` or `{ "in": ["a", "b"] }`. A row is
-  shown only while the condition holds; the same test runs in the main process before saving.
-- `variants[]` — `{ when, note }`; the first matching variant replaces the row's note.
-  A variant without a usable `when` is dropped.
-- `choices[]` — `{ value, text, set }`. `set` writes extra keys together with the choice, so
-  a linked row (for example a DLSS choice also setting the internal render resolution) is
-  all-or-nothing: every choice in that row must set the same keys or the row is hidden.
-- There are no presets or saved profiles. Every game setting is a row; the file is the state.
-
-### The rows
-
-A page can carry `"dev": true`: it is shown only in developer mode. The player's page is General
-and nothing else.
-
-| Row key | What it sets | Page |
-| --- | --- | --- |
-| `DARNER_MENU_CONSOLE` | Console profile: Series S (1080p) or Series X (1440p). | General |
-| `DARNER_MENU_DLSS` | DLSS mode, with `DARNER_MENU_S_RES` (the scene height) written alongside. | General |
-| `DARNER_MENU_RES` | Output resolution (Series X only). | General |
-| `DARNER_MENU_FRAMEGEN` | Frames shown per one drawn: off, 2x, 3x, 4x. | General |
-| `DARNER_MENU_FG_TYPE` | Frame generation technology: FSR 3 or DLSS. | General |
-| `DARNER_MENU_FPS` | Frame rate cap; unset is the engine's own, no cap. | General |
-| `DARNER_FULLSCREEN` | Borderless fullscreen. | General |
-| `DARNER_SHARPEN` | Sharpness after the upscale, 0 to 2 (only with DLSS). | General |
-| `DARNER_TEXTURE_QUALITY` | Texture detail: full, high, medium — large textures' host copies made without their top level. | Advanced |
-| `DARNER_TEXTURE_ROOM_PERCENT` | Share of the card's memory the texture queue may use. | Advanced |
-| `DARNER_PIPELINE_WAIT_ALL` | Wait for each shader instead of dropping the draw. | Advanced |
-| `DARNER_SHADER_OPT` | Which clean-up passes run over each translated shader. | Advanced |
-| `DARNER_SWEEP_AHEAD` | The memory sweep runs while card work is in flight. | Advanced |
-| `DARNER_REPLACE_STREAMS` | Prompt atlas served over the game's own (a file in the settings folder). | Advanced |
-| `DARNER_MNK` | Mouse and keyboard input. | Advanced |
-| `DARNER_VEHICLE_AUTO_CENTER` | Vehicle camera swings back behind the car (off by default). | Advanced |
-| `DARNER_SHADER_SAVE` | Dump every shader and its translation beside the game. | Advanced |
-| `DARNER_FPS_LINE` | The frame rate line at the top of the screen. | Advanced |
-
-Rows the engine has no switch for are not offered: the give-up time for a slow shader compile
-(`VICTORY_PIPELINE_GIVE_UP_MS`), the texture size cap (`VICTORY_TEXTURE_MAX_DIM`) and the
-command trace (`VICTORY_LIST_TRACE`) of the older build.
+- `rows[]` — `key` (the `LARP_*` variable the row sets, or `console` for the console card),
+  `label`, `note`, `default`, optional `when`, optional `variants`, and `choices[]`.
+- `console` — one radio-style control per page: `key`, `title`, `default`, and `options[]` of
+  `{ value, label, detail }`. It becomes the `--console` switch, not an environment variable.
+- `when` — `{ "key": "LARP_…", "equals": "value" }` or `{ "in": ["a", "b"] }`. A row is shown only
+  while the condition holds; the same test runs in the main process before Play builds the
+  environment.
+- `variants[]` — `{ when, note }`; the first matching variant replaces the row's note. A variant
+  without a usable `when` is dropped.
+- `choices[]` — `{ value, text }`. Every choice's `value` is what the row stores and what Play
+  sends, so the accepted spellings above are the values.
 
 ## Build
 
@@ -232,30 +236,19 @@ npm test         # unit tests (node --test)
 npm run dist     # Windows builds -> dist/ZeeX-Launcher-Setup-<version>.exe and dist/ZLauncher.exe
 ```
 
-The NSIS installer needs the build to run on Windows (or wine on Linux/macOS: electron-builder
-runs the generated installer once to extract its uninstaller). Without wine, build just the
-portable with `npx electron-builder --win portable`.
+The NSIS installer needs Windows (or wine on Linux/macOS: electron-builder runs the generated
+installer once to extract its uninstaller). Without wine, build just the portable with
+`npx electron-builder --win portable`.
 
-Every start writes `startup.json` beside the settings: the times from process start to
+Every start writes `startup.json` beside `launcher.json`: the times from process start to
 `whenReady`, window creation, `did-finish-load`, `ready-to-show`, `show()` and the first paint.
 `--measure` closes the launcher shortly after that frame, so the numbers can be taken without
-touching the window. The window is opened before the game folder, the settings file and any
-update check are looked at, and shows only once its first frame is painted, on the app's own
-`#04070B` background.
+touching the window. The window is opened before the game folder, `launcher.json` and any update
+check are looked at, and shows only once its first frame is painted, on the app's own `#04070B`
+background.
 
-`npm start -- --shots` captures the page screenshots used for review into `shots/`: with
-developer mode off `player-general.png` (plus `general-s.png`/`general-x.png` for the profile that
-sandbox home names) and `launcher.png`; with it on `dev-advanced.png` and `dev-launcher.png`.
+`--play-once` is a verification hook: it saves the panel, starts Play once, writes
+`play-once.json` beside `launcher.json` (game folder, engine path, result) and quits; the game is
+detached and stays up. It is used to prove a build starts `zx\ZX.exe` with the right environment.
 
-## Updates
-
-The update check looks at the latest GitHub release and expects an asset named `ZX.exe`. It
-downloads to `ZX.exe.new` in the game folder and the next play swaps it in, keeping the
-previous build as `ZX.exe.bak`. A hand-staged `ZX-pending.exe` is installed the same way on
-the next launch. The repository constant lives in `electron/updater.js`.
-
-The latest release, `v2026.12.05.01-zeex`, publishes `ZX.exe` with the SHA-256
-`99bd4d6f41f366e695dba060a9653a54cc8596e07298f5d09fa39b254e5526b6`. The check compares the
-release's asset and its digest with the record in `launcher.json` and the size of the local
-`ZX.exe`, and rejects a download that is not a program, is the wrong size, or does not match
-the digest. `ZorionTen/StarX` is public, so no token is required (see above).
+`npm start -- --shots` captures the page screenshots used for review into `shots/`.

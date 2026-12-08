@@ -1,0 +1,101 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const engine = require('../electron/engine');
+
+const GAME_DIR = 'C:\\Games\\GTA6';
+const LOCAL = 'C:\\Users\\player\\AppData\\Local';
+const BASE_ENV = { LOCALAPPDATA: LOCAL, PATH: 'C:\\Windows\\System32' };
+
+test('the fixed environment: console freed, replacement shaders, NVIDIA models, skip list', () => {
+  const env = engine.engineEnv({}, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(env.LARP_NO_CONSOLE, '1');
+  assert.equal(env.LARP_SHADER_REPLACE, path.join(GAME_DIR, 'shader-replace'));
+  assert.equal(env.LARP_DLSS_PATH,
+    path.join(LOCAL, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64'));
+  assert.equal(env.LARP_SKIP_PIPELINES, engine.SKIP_PIPELINES);
+  assert.match(env.LARP_SKIP_PIPELINES, /^[0-9a-f]{16}(,[0-9a-f]{16})*$/);
+  // The rest of the launcher's environment is handed on unchanged.
+  assert.equal(env.PATH, BASE_ENV.PATH);
+  // No Darner variable survives to be read by mistake.
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'DARNER_NO_CONSOLE'), false);
+});
+
+test('an inherited LARP_* is replaced by the panel, never passed through', () => {
+  const env = engine.engineEnv(
+    { LARP_RESOLUTION: '2560x1440' },
+    { gameDir: GAME_DIR, env: { ...BASE_ENV, LARP_RESOLUTION: '1280x720', LARP_UPSCALER: 'stale' } },
+  );
+  assert.equal(env.LARP_RESOLUTION, '2560x1440');
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_UPSCALER'), false);
+});
+
+test('the picture rows become the variables the engine reads', () => {
+  const env = engine.engineEnv({
+    console: 'series-s', // a command-line switch, not a variable
+    LARP_RESOLUTION: '1920x1080',
+    LARP_UPSCALER: 'dlss',
+    LARP_UPSCALER_SCALE: 'quality',
+    LARP_FRAME_GENERATION: '2x',
+    LARP_FRAME_RATE: '60',
+    LARP_SHARPENING: '0.55',
+    LARP_REPLACE_STREAMS: 'off',
+  }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(env.LARP_RESOLUTION, '1920x1080');
+  assert.equal(env.LARP_UPSCALER, 'dlss');
+  assert.equal(env.LARP_UPSCALER_SCALE, 'quality');
+  assert.equal(env.LARP_FRAME_GENERATION, '2x');
+  assert.equal(env.LARP_FRAME_RATE, '60');
+  assert.equal(env.LARP_SHARPENING, '0.55');
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'console'), false);
+});
+
+test('the prompt atlas is the stream line, and off leaves it out entirely', () => {
+  const on = engine.engineEnv({ LARP_REPLACE_STREAMS: 'on' },
+    { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(on.LARP_REPLACE_STREAMS,
+    `data.rpf@293433344=${path.join(LOCAL, 'victory', 'input_icons_kbm.gfx')}`);
+
+  const off = engine.engineEnv({ LARP_REPLACE_STREAMS: 'off' },
+    { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_REPLACE_STREAMS'), false);
+});
+
+test('the shader dump is a folder beside the game; off leaves it out', () => {
+  const on = engine.engineEnv({ LARP_SHADER_SAVE: 'on' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(on.LARP_SHADER_SAVE, path.join(GAME_DIR, 'shaders-dump'));
+
+  const off = engine.engineEnv({ LARP_SHADER_SAVE: 'off' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_SHADER_SAVE'), false);
+});
+
+test('the diagnostics that exist are passed, and an empty log filter is unset', () => {
+  const env = engine.engineEnv({
+    LARP_LOG: '',
+    LARP_PERF_OVERLAY: 'mini',
+    LARP_D3D12_DEBUG: '1',
+    LARP_CARD_TIMES: '1',
+    LARP_NAME_OBJECTS: '1',
+  }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_LOG'), false);
+  assert.equal(env.LARP_PERF_OVERLAY, 'mini');
+  assert.equal(env.LARP_D3D12_DEBUG, '1');
+  assert.equal(env.LARP_CARD_TIMES, '1');
+  assert.equal(env.LARP_NAME_OBJECTS, '1');
+});
+
+test('the console profile defaults to Series X and never comes from a stray value', () => {
+  assert.equal(engine.consoleProfile({ console: 'series-s' }), 'series-s');
+  assert.equal(engine.consoleProfile({ console: 'series-x' }), 'series-x');
+  assert.equal(engine.consoleProfile({}), 'series-x');
+  assert.equal(engine.consoleProfile({ console: 'nonsense' }), 'series-x');
+});
+
+test('expandEnv replaces the %NAME% forms Windows expands, and leaves unknown ones', () => {
+  assert.equal(engine.expandEnv('%LOCALAPPDATA%\\victory', { LOCALAPPDATA: 'C:\\L' }),
+    'C:\\L\\victory');
+  assert.equal(engine.expandEnv('%NOPE%\\x', {}), '%NOPE%\\x');
+});

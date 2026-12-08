@@ -4,7 +4,7 @@
 // Nothing here touches Electron, so `node --test` can drive it directly.
 
 const fs = require('node:fs');
-const { isSettingKey } = require('./settings-store');
+const { ENGINE_KEY } = require('./config');
 
 function text(value) {
   if (value == null) return null;
@@ -21,6 +21,10 @@ function list(value) {
   return Array.isArray(value) ? value : null;
 }
 
+function isKey(value) {
+  return typeof value === 'string' && ENGINE_KEY.test(value);
+}
+
 // A row's `when` names another row's key and the value(s) that keep it on screen. Anything
 // else is ignored: an unreadable condition never hides a row.
 function readWhen(raw, key, notes) {
@@ -30,8 +34,8 @@ function readWhen(raw, key, notes) {
     return null;
   }
   const controller = text(source.key);
-  if (!controller || !isSettingKey(controller)) {
-    notes.push(`row ${key} has a when without a DARNER_ key - shown always`);
+  if (!controller || !isKey(controller)) {
+    notes.push(`row ${key} has a when without a usable key - shown always`);
     return null;
   }
   const wanted = list(source.in);
@@ -93,8 +97,8 @@ function readRow(raw, notes, seenKeys) {
     notes.push('a row has no key - row hidden');
     return null;
   }
-  if (!isSettingKey(key)) {
-    notes.push(`row ${key} has a key that is not DARNER_ - row hidden`);
+  if (!isKey(key)) {
+    notes.push(`row ${key} has a key that is not a launcher key - row hidden`);
     return null;
   }
   const label = text(source.label);
@@ -106,18 +110,14 @@ function readRow(raw, notes, seenKeys) {
     notes.push(`duplicate row ${key} - later one hidden`);
     return null;
   }
-  const kind = text(source.kind);
   const row = {
     key,
     label,
     note: text(source.note) || '',
     default: text(source.default) == null ? '' : text(source.default),
-    emptyIs: text(source.emptyIs),
-    kind: kind === 'streams' || kind === 'dump' ? kind : null,
     when: source.when == null ? null : readWhen(source.when, key, notes),
     variants: [],
     choices: [],
-    setKeys: [],
   };
 
   for (const rawVariant of list(source.variants) || []) {
@@ -125,49 +125,18 @@ function readRow(raw, notes, seenKeys) {
     if (variant) row.variants.push(variant);
   }
 
-  const rawChoices = list(source.choices) || [];
-  for (const item of rawChoices) {
+  for (const item of list(source.choices) || []) {
     const choiceNode = node(item);
     if (!choiceNode || !Object.prototype.hasOwnProperty.call(choiceNode, 'value')) continue;
     const value = text(choiceNode.value);
-    let sets = null;
-    const rawSets = node(choiceNode.set);
-    if (rawSets) {
-      sets = {};
-      for (const [setKey, setValue] of Object.entries(rawSets)) {
-        const written = text(setValue);
-        if (written != null && isSettingKey(setKey)) sets[setKey] = written;
-      }
-    }
     row.choices.push({
       value: value == null ? '' : value,
       text: text(choiceNode.text) == null ? (value == null ? '' : value) : text(choiceNode.text),
-      set: sets || {},
     });
   }
   if (row.choices.length === 0) {
     notes.push(`row ${key} has no choices - row hidden`);
     return null;
-  }
-
-  // The union of what any choice writes, in first-seen order.
-  for (const choice of row.choices) {
-    for (const setKey of Object.keys(choice.set)) {
-      if (!row.setKeys.includes(setKey)) row.setKeys.push(setKey);
-    }
-  }
-
-  // A linked row is all or nothing: a choice that writes only some keys would leave the
-  // rest at whatever the file held, which is not what its label promises.
-  if (row.setKeys.length > 0) {
-    for (const choice of row.choices) {
-      for (const setKey of row.setKeys) {
-        if (!Object.prototype.hasOwnProperty.call(choice.set, setKey)) {
-          notes.push(`row ${key} has a choice that does not set ${setKey} - row hidden`);
-          return null;
-        }
-      }
-    }
   }
 
   seenKeys.add(key);
@@ -181,8 +150,8 @@ function readConsole(raw, notes) {
     return null;
   }
   const key = text(source.key);
-  if (!key || !isSettingKey(key)) {
-    notes.push('a console control has no DARNER_ key - control hidden');
+  if (!key || !isKey(key)) {
+    notes.push('a console control has no usable key - control hidden');
     return null;
   }
   const options = [];
@@ -260,28 +229,20 @@ function readPage(raw, notes, seenKeys) {
   };
 }
 
-// The console control writes a game setting like a row does, so the save path can treat it as
-// one: same key, same options, no linked keys of its own.
+// The console control is tracked for unsaved changes like a row: same key, options and default.
 function consoleRow(control) {
   return {
     key: control.key,
     label: control.title,
     note: '',
     default: control.default,
-    emptyIs: null,
-    kind: null,
     when: null,
     variants: [],
-    choices: control.options.map((option) => ({
-      value: option.value,
-      text: option.label,
-      set: {},
-    })),
-    setKeys: [],
+    choices: control.options.map((option) => ({ value: option.value, text: option.label })),
   };
 }
 
-// Every row the panel can write, console controls included: the main process saves them all.
+// Every row the panel can save, console controls included: the main process writes them all.
 function allRows(pages) {
   const all = [];
   for (const page of pages) {
@@ -291,6 +252,12 @@ function allRows(pages) {
     }
   }
   return all;
+}
+
+// A row with a `when` is shown only while its condition holds for the current values.
+// The same test runs in the main process before anything is written.
+function isRowVisible(row, values) {
+  return conditionHolds(row && row.when, values);
 }
 
 // The note a row shows right now: the first variant whose condition holds, else its note.
@@ -346,6 +313,7 @@ module.exports = {
   allRows,
   conditionHolds,
   consoleRow,
+  isRowVisible,
   loadLayout,
   parseLayout,
   readRow,
