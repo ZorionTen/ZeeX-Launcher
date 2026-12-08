@@ -9,7 +9,7 @@ rows are **launcher state** in `launcher.json`, applied as `LARP_*` environment 
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.5.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZeeX-Launcher-Setup-1.0.6.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
 Both write the same file — `<home>\launcher.json` — and neither keeps anything beside the
@@ -89,7 +89,6 @@ environment removed first. Always set:
 | `LARP_NO_CONSOLE` | `1` | The engine closes the console window a detached start gives it before it makes any window of its own. |
 | `LARP_SHADER_REPLACE` | `<game>\shader-replace` | Mandatory: the engine refuses to start without a replacement shaders folder. |
 | `LARP_DLSS_PATH` | `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` | Where larp loads the NVIDIA models from. |
-| `LARP_SKIP_PIPELINES` | the measured list of 48 shader hashes | The pipelines the merged tree measured with; their draws are dropped rather than waiting for a translation the card rejects. The list is the one in the game's own `PLAY - keep saves.cmd`. |
 
 And from the rows (General):
 
@@ -163,7 +162,7 @@ The **portable** build has no installer to run, so it does not update itself: th
 the GitHub API what the newest tag is and its button opens the release page. Download the new
 portable by hand.
 
-The version shown in the card (`ZeeX Launcher 1.0.5`) is `app.getVersion()`, so a stale install
+The version shown in the card (`ZeeX Launcher 1.0.6`) is `app.getVersion()`, so a stale install
 is visible at a glance. The engine's own check is separate.
 
 The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named

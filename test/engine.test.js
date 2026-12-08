@@ -10,14 +10,14 @@ const GAME_DIR = 'C:\\Games\\GTA6';
 const LOCAL = 'C:\\Users\\player\\AppData\\Local';
 const BASE_ENV = { LOCALAPPDATA: LOCAL, PATH: 'C:\\Windows\\System32' };
 
-test('the fixed environment: console freed, replacement shaders, NVIDIA models, skip list', () => {
+test('the fixed environment: console freed, replacement shaders, NVIDIA models, no skip list', () => {
   const env = engine.engineEnv({}, { gameDir: GAME_DIR, env: BASE_ENV });
   assert.equal(env.LARP_NO_CONSOLE, '1');
   assert.equal(env.LARP_SHADER_REPLACE, path.join(GAME_DIR, 'shader-replace'));
   assert.equal(env.LARP_DLSS_PATH,
     path.join(LOCAL, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64'));
-  assert.equal(env.LARP_SKIP_PIPELINES, engine.SKIP_PIPELINES);
-  assert.match(env.LARP_SKIP_PIPELINES, /^[0-9a-f]{16}(,[0-9a-f]{16})*$/);
+  // The Darner-era crash blacklist is gone: no pipeline is skipped by the launcher.
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_SKIP_PIPELINES'), false);
   // The rest of the launcher's environment is handed on unchanged.
   assert.equal(env.PATH, BASE_ENV.PATH);
   // No Darner variable survives to be read by mistake.
@@ -27,10 +27,19 @@ test('the fixed environment: console freed, replacement shaders, NVIDIA models, 
 test('an inherited LARP_* is replaced by the panel, never passed through', () => {
   const env = engine.engineEnv(
     { LARP_RESOLUTION: '2560x1440' },
-    { gameDir: GAME_DIR, env: { ...BASE_ENV, LARP_RESOLUTION: '1280x720', LARP_UPSCALER: 'stale' } },
+    {
+      gameDir: GAME_DIR,
+      env: {
+        ...BASE_ENV,
+        LARP_RESOLUTION: '1280x720',
+        LARP_UPSCALER: 'stale',
+        LARP_SKIP_PIPELINES: 'stale,darner,blacklist',
+      },
+    },
   );
   assert.equal(env.LARP_RESOLUTION, '2560x1440');
   assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_UPSCALER'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_SKIP_PIPELINES'), false);
 });
 
 test('the picture rows become the variables the engine reads', () => {
