@@ -9,7 +9,7 @@ rows are **launcher state** in `launcher.json`, applied as `LARP_*` environment 
 
 | Build | What it is | Time to appear |
 | --- | --- | --- |
-| `ZeeX-Launcher-Setup-1.0.6.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
+| `ZeeX-Launcher-Setup-1.0.7.exe` | **Installer (recommended).** Installs for the current user (folder is chosen during setup), with desktop and Start-menu shortcuts; uninstall from Apps & features. | **~0.25 s** (measured: 215 ms to visible, 273 ms to painted) |
 | `ZLauncher.exe` | Portable: no install, runs from anywhere. Unpacks itself to `%TEMP%` on every start; shipped uncompressed (`compression: store`) so that unpack is a copy, not a decompression. | **~1.7 s** (measured: 1.4 s unpacking, 1.65–1.74 s to visible, 2.05–2.45 s to painted) |
 
 Both write the same file — `<home>\launcher.json` — and neither keeps anything beside the
@@ -95,6 +95,7 @@ And from the rows (General):
 | Variable | Values | Notes |
 | --- | --- | --- |
 | `LARP_RESOLUTION` | `3840x2160`, `5120x1440`, `3440x1440`, `2560x1440`, `1920x1080`, `1664x936`, `1280x720` | Output size: window, back buffers and the targets sized from it. |
+| `LARP_DISPLAY_MODE` | `borderless`, `windowed` | Borderless fullscreen (the engine queues the same mode for `fullscreen`/`exclusive`) or a movable window. Unset is windowed; the panel always sets it. |
 | `LARP_UPSCALER` | `off`, `dlss`, `fsr` | The tree also accepts `dittosr`, which needs its own folder and ini; the panel does not offer it. |
 | `LARP_UPSCALER_SCALE` | `native`, `ultra quality`, `quality`, `balanced`, `performance`, `ultra performance` | The spaces are part of the accepted names. |
 | `LARP_FRAME_GENERATION` | `off`, `2x`, `3x`, `4x`, `5x`, `6x` | Needs an upscaler. |
@@ -118,6 +119,7 @@ The player's page is General:
 | --- | --- | --- |
 | Console mode | `--console` | Series S (1080p) or Series X (1440p). |
 | Output resolution | `LARP_RESOLUTION` | 1080p, 1440p, 4K, the ultrawide sizes, 936p or 720p. |
+| Display | `LARP_DISPLAY_MODE` | Fullscreen (borderless) or windowed. `fullscreen`/`exclusive` resolve to the same borderless mode and are not offered separately. |
 | Upscaler | `LARP_UPSCALER` | The title's own (off), DLSS or FSR. |
 | Upscaler scale | `LARP_UPSCALER_SCALE` | native, ultra quality, quality, balanced, performance, ultra performance. |
 | Frame generation | `LARP_FRAME_GENERATION` | off, 2x–6x. |
@@ -162,7 +164,7 @@ The **portable** build has no installer to run, so it does not update itself: th
 the GitHub API what the newest tag is and its button opens the release page. Download the new
 portable by hand.
 
-The version shown in the card (`ZeeX Launcher 1.0.6`) is `app.getVersion()`, so a stale install
+The version shown in the card (`ZeeX Launcher 1.0.7`) is `app.getVersion()`, so a stale install
 is visible at a glance. The engine's own check is separate.
 
 The engine check looks at the latest release of `ZorionTen/StarX` and expects an asset named

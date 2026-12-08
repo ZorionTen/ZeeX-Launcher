@@ -46,6 +46,7 @@ test('the picture rows become the variables the engine reads', () => {
   const env = engine.engineEnv({
     console: 'series-s', // a command-line switch, not a variable
     LARP_RESOLUTION: '1920x1080',
+    LARP_DISPLAY_MODE: 'borderless',
     LARP_UPSCALER: 'dlss',
     LARP_UPSCALER_SCALE: 'quality',
     LARP_FRAME_GENERATION: '2x',
@@ -54,12 +55,17 @@ test('the picture rows become the variables the engine reads', () => {
     LARP_REPLACE_STREAMS: 'off',
   }, { gameDir: GAME_DIR, env: BASE_ENV });
   assert.equal(env.LARP_RESOLUTION, '1920x1080');
+  assert.equal(env.LARP_DISPLAY_MODE, 'borderless');
   assert.equal(env.LARP_UPSCALER, 'dlss');
   assert.equal(env.LARP_UPSCALER_SCALE, 'quality');
   assert.equal(env.LARP_FRAME_GENERATION, '2x');
   assert.equal(env.LARP_FRAME_RATE, '60');
   assert.equal(env.LARP_SHARPENING, '0.55');
   assert.equal(Object.prototype.hasOwnProperty.call(env, 'console'), false);
+
+  const windowed = engine.engineEnv({ LARP_DISPLAY_MODE: 'windowed' },
+    { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(windowed.LARP_DISPLAY_MODE, 'windowed');
 });
 
 test('the prompt atlas is the stream line, and off leaves it out entirely', () => {

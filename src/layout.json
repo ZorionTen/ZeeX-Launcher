@@ -46,6 +46,16 @@
               ]
             },
             {
+              "key": "LARP_DISPLAY_MODE",
+              "label": "Display",
+              "note": "Fullscreen is a borderless window that fills the screen. The engine queues the same borderless mode for fullscreen and exclusive, so those are not offered separately. Windowed is a window you can move.",
+              "default": "borderless",
+              "choices": [
+                { "value": "borderless", "text": "Fullscreen (borderless)" },
+                { "value": "windowed", "text": "Windowed" }
+              ]
+            },
+            {
               "key": "LARP_UPSCALER",
               "label": "Upscaler",
               "note": "What upscales the picture. Off is the title's own, which draws at two thirds of the output size.",

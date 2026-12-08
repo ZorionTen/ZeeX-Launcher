@@ -27,6 +27,7 @@ test('General is the player page: console, picture rows and the prompt atlas', (
   assert.deepEqual(keys([general]), [
     'console',
     'LARP_RESOLUTION',
+    'LARP_DISPLAY_MODE',
     'LARP_UPSCALER',
     'LARP_UPSCALER_SCALE',
     'LARP_FRAME_GENERATION',
@@ -67,6 +68,18 @@ test('every row has a default among its choices, and the engine-accepted spellin
     ['off', '2x', '3x', '4x', '5x', '6x']);
   const frameRate = rows.find((row) => row.key === 'LARP_FRAME_RATE');
   assert.deepEqual(frameRate.choices.map((choice) => choice.value), ['30', '40', '60']);
+  const display = rows.find((row) => row.key === 'LARP_DISPLAY_MODE');
+  assert.equal(display.default, 'borderless');
+  assert.deepEqual(display.choices.map((choice) => choice.value), ['borderless', 'windowed']);
+});
+
+test('the display row defaults to borderless and offers only the two distinct modes', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const display = layout.allRows(parsed.pages).find((row) => row.key === 'LARP_DISPLAY_MODE');
+  assert.equal(display.label, 'Display');
+  assert.equal(display.default, 'borderless');
+  // fullscreen/exclusive resolve to the same borderless mode in the engine, so they are not choices.
+  assert.deepEqual(display.choices.map((choice) => choice.value), ['borderless', 'windowed']);
 });
 
 test('a key that is not a launcher key drops the row and says so', () => {
