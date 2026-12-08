@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-08T13:20:24Z",
+  "updated": "2026-12-08T15:38:42Z",
   "rig": "RTX 3060 12 GB · Ryzen 7 9700X · 32 GB @ 5200",
   "method": "Fixed route (Home → across the ocean and back), 2 laps, gameplay ticks only, medians from the 5 s frame lines.",
   "sceneNote": "Scene 360p → 720p on 2026-12-06; rows are not comparable across it.",
@@ -130,6 +130,27 @@
       "copyback_ms": 0.1,
       "gpu_ms": 1.3,
       "note": "shipped paths, fullscreen, clean 2 laps"
+    },
+    {
+      "date": "2026-12-08",
+      "build": "larp promoted",
+      "label": "repeat",
+      "config": "S/1080p/quality/30/fg0",
+      "scene": "720p",
+      "fps": 18.0,
+      "max_fps": 24.0,
+      "low1_fps": 14.3,
+      "low01_fps": null,
+      "median_ms": 55.5,
+      "p90_ms": 63.7,
+      "p99_ms": 69.8,
+      "draws": 6738,
+      "prep_ms": 7.4,
+      "copies_ms": 0.1,
+      "copies_mb": 0.3,
+      "copyback_ms": 0.1,
+      "gpu_ms": 1.1,
+      "note": "second clean 2 laps, same binary; draws 3.7 % lower"
     }
   ],
   "changes": [
