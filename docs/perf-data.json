@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-09T07:44:30Z",
+  "updated": "2026-12-09T09:17:37Z",
   "rig": "RTX 3060 12 GB · Ryzen 7 9700X · 32 GB @ 5200",
   "method": "Fixed route (Home → across the ocean and back), 2 laps, gameplay ticks only, medians from the 5 s frame lines.",
   "sceneNote": "Scene 360p → 720p on 2026-12-06; rows are not comparable across it.",
@@ -172,6 +172,27 @@
       "copyback_ms": 0.1,
       "gpu_ms": 0.4,
       "note": "216 upstream commits re-imported: submission + state dedupe, SSR shader fix"
+    },
+    {
+      "date": "2026-12-09",
+      "build": "larp v1.3.0",
+      "label": "v1.3.0",
+      "config": "S/1080p/quality/30/fg0",
+      "scene": "720p",
+      "fps": 18.3,
+      "max_fps": 24.7,
+      "low1_fps": 14.8,
+      "low01_fps": null,
+      "median_ms": 54.5,
+      "p90_ms": 60.1,
+      "p99_ms": 67.6,
+      "draws": 6816,
+      "prep_ms": 6.8,
+      "copies_ms": 0.1,
+      "copies_mb": 0.3,
+      "copyback_ms": 0.1,
+      "gpu_ms": 0.2,
+      "note": "v1.3.0; first start retranslated everything: 29 min to the world"
     }
   ],
   "changes": [
