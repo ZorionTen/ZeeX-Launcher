@@ -207,6 +207,7 @@ async function checkForUpdate({
   if (stagedLooksSame && looksLikeProgram(staged)) {
     return {
       status: 'ZX.exe update ready — it installs on the next play',
+      latest: String(release.tag_name || ''),
       update: stored || {
         version: String(release.tag_name || ''),
         sha256: apiDigest || '',
@@ -225,7 +226,12 @@ async function checkForUpdate({
     assetTime > 0 && local.mtimeMs >= assetTime;
 
   if (storedMatches || localMatches) {
-    return { status: 'ZX.exe is up to date', update: null, checked: true };
+    return {
+      status: 'ZX.exe is up to date',
+      latest: String(release.tag_name || ''),
+      update: null,
+      checked: true,
+    };
   }
 
   try {
@@ -261,6 +267,7 @@ async function checkForUpdate({
 
   return {
     status: 'ZX.exe update ready — it installs on the next play',
+    latest: String(release.tag_name || ''),
     update: {
       version: String(release.tag_name || ''),
       sha256: apiDigest || digest,

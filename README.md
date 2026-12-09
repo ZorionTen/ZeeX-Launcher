@@ -219,6 +219,19 @@ fails; either way the row goes away when the next check starts, and the card is 
 nothing is downloading. Progress is pushed at most four times a second, and nothing about it
 blocks **Save and play**.
 
+The Launcher page also carries an **ENGINE** card and a **LAUNCHER** card beside **DETAILS**.
+Neither invents a value. `zx\ZX.exe` has no version resource, so the ENGINE card names the build
+from the `update` record the check writes into `launcher.json` (the release tag, its sha256, and
+when it was downloaded), shows the newest release the last check found, the file's size, and — when
+there is no record — the file's own modified time, with the tooltip saying that is what it is. A
+value nobody recorded reads `unknown`. The LAUNCHER card shows `app.getVersion()`, the newest
+release the self-update check found (reported even when it is the same build), and `never` for its
+install date: the NSIS installer and the portable record none, and the tooltip says so rather than
+guessing from a file time. Each card has its own **Check again** — the same engine check and the
+same self-update check the startup already runs, never a second implementation — disabled and
+reading `Checking…` while that check is in flight. Dates are local `YYYY-MM-DD HH:MM`, never
+relative wording.
+
 **One-time step:** a launcher older than 1.0.4 has no self-updater. Install a 1.0.4-or-newer
 setup by hand once; from then on the card keeps it current. Each release must publish
 `latest.yml` next to the setup exe (`npm run dist` writes it) — without it the updater cannot see

@@ -73,10 +73,14 @@ function createSelfUpdate({
     phase: 'idle', // idle | checking | available | downloading | downloaded | error
     version: String(appVersion || ''),
     latest: '',
+    // The newest tag the check saw, whether or not it was newer than this build: the LAUNCHER
+    // card's "Latest release" is what the check found, not only what it offered.
+    found: '',
     error: '',
     progress: 0,
   };
   let wired = false;
+  let checking = false;
 
   const snapshot = () => ({
     portable: state.portable,
@@ -84,6 +88,7 @@ function createSelfUpdate({
     phase: state.phase,
     version: state.version,
     latest: state.latest,
+    found: state.found,
     error: state.error,
     progress: state.progress,
     canInstall: state.phase === 'downloaded' && state.canSelfUpdate,
@@ -106,9 +111,15 @@ function createSelfUpdate({
       autoUpdater.on('update-available', (info) => set({
         phase: 'available',
         latest: String((info && info.version) || ''),
+        found: String((info && info.version) || state.found),
         error: '',
       }));
-      autoUpdater.on('update-not-available', () => set({ phase: 'idle', latest: '', error: '' }));
+      autoUpdater.on('update-not-available', (info) => set({
+        phase: 'idle',
+        latest: '',
+        found: String((info && info.version) || state.found),
+        error: '',
+      }));
       autoUpdater.on('download-progress', (progress) => set({
         phase: 'downloading',
         progress: Math.max(0, Math.min(100, Math.round((progress && progress.percent) || 0))),
@@ -116,6 +127,7 @@ function createSelfUpdate({
       autoUpdater.on('update-downloaded', (info) => set({
         phase: 'downloaded',
         latest: String((info && info.version) || state.latest),
+        found: String((info && info.version) || state.found),
         progress: 100,
         error: '',
       }));
@@ -128,23 +140,34 @@ function createSelfUpdate({
   }
 
   async function check() {
-    if (!state.canSelfUpdate) {
-      set({ phase: 'checking', error: '' });
+    // The card's button is disabled while a check runs; this keeps a second caller (the DETAILS
+    // link, the startup timer) from starting another one anyway.
+    if (checking) return snapshot();
+    checking = true;
+    set({ phase: 'checking', error: '' });
+    try {
+      if (!state.canSelfUpdate) {
+        try {
+          const tag = await latestTag({ fetchImpl, repo });
+          const newer = compareVersions(tag, state.version) > 0;
+          set({ phase: newer ? 'available' : 'idle', latest: tag, found: tag, error: '' });
+        } catch (error) {
+          set({ phase: 'error', error: String((error && error.message) || error) });
+        }
+        return snapshot();
+      }
       try {
-        const tag = await latestTag({ fetchImpl, repo });
-        const newer = compareVersions(tag, state.version) > 0;
-        set({ phase: newer ? 'available' : 'idle', latest: tag, error: '' });
+        await autoUpdater.checkForUpdates();
+        // electron-updater reports its outcome by event; if a build ever resolves without one,
+        // the card must not be left on "Checking…" forever.
+        if (state.phase === 'checking') set({ phase: 'idle' });
       } catch (error) {
         set({ phase: 'error', error: String((error && error.message) || error) });
       }
       return snapshot();
+    } finally {
+      checking = false;
     }
-    try {
-      await autoUpdater.checkForUpdates();
-    } catch (error) {
-      set({ phase: 'error', error: String((error && error.message) || error) });
-    }
-    return snapshot();
   }
 
   async function download() {

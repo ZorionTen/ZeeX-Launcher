@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('zeex', {
   setDeveloper: (enabled) => ipcRenderer.invoke('launcher:set-developer', enabled),
   setCustomCommand: (payload) => ipcRenderer.invoke('launcher:set-custom', payload),
   checkSelfUpdate: () => ipcRenderer.invoke('self:check'),
+  checkEngineUpdate: () => ipcRenderer.invoke('engine:check'),
   downloadSelfUpdate: () => ipcRenderer.invoke('self:download'),
   installSelfUpdate: () => ipcRenderer.invoke('self:install'),
   openReleasePage: () => ipcRenderer.send('self:open'),

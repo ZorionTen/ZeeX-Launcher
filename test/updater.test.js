@@ -295,6 +295,30 @@ test('nothing is pushed once the download is over', async () => {
   }
 });
 
+test('the check reports the newest tag it found, whether or not it downloaded', async () => {
+  const server = await release();
+  const dir = gameDir();
+  const tag = 'v2026.12.05.01-zeex';
+  try {
+    const downloaded = await check(dir, server);
+    assert.equal(downloaded.latest, tag);
+    assert.equal(downloaded.update.version, tag);
+
+    // The local file already matches the release: no download, but the card still learned the tag.
+    const currentDir = gameDir();
+    fs.mkdirSync(path.join(currentDir, 'zx'), { recursive: true });
+    fs.writeFileSync(path.join(currentDir, 'zx', 'ZX.exe'), BINARY);
+    fs.utimesSync(path.join(currentDir, 'zx', 'ZX.exe'), new Date(),
+      new Date('2026-12-06T00:00:00Z'));
+    const current = await check(currentDir, server);
+    assert.equal(current.status, 'ZX.exe is up to date');
+    assert.equal(current.latest, tag);
+    assert.equal(server.hits.asset, 1);
+  } finally {
+    await server.close();
+  }
+});
+
 test('a stream cut mid-transfer fails cleanly: no .part, no staged file', async () => {
   const server = await feed({ chunks: 8, delay: 20, abortAfter: BINARY.length / 2 });
   const dir = gameDir();

@@ -80,6 +80,8 @@ test('a portable that is current says so, and a failed check is an error', async
   const same = await current.check();
   assert.equal(same.phase, 'idle');
   assert.equal(same.latest, 'v1.0.4');
+  // The tag the check found is kept even when it is not newer: the LAUNCHER card shows it.
+  assert.equal(same.found, 'v1.0.4');
 
   const broken = selfUpdate.createSelfUpdate({
     appVersion: '1.0.4', portable: true, autoUpdater: null, fetchImpl: feed('', { fail: true }),
@@ -143,4 +145,45 @@ test('a source run (no electron-updater) uses the API and the release page', asy
   const state = await updater.check();
   assert.equal(state.phase, 'available');
   assert.equal(updater.install(), false);
+});
+
+test('an unchanged release is still recorded as the newest found', async () => {
+  const autoUpdater = fakeAutoUpdater();
+  const updater = selfUpdate.createSelfUpdate({ appVersion: '1.0.4', portable: false, autoUpdater });
+  updater.init();
+  autoUpdater.emit('update-not-available', { version: '1.0.4' });
+  const state = updater.snapshot();
+  assert.equal(state.phase, 'idle');
+  assert.equal(state.latest, ''); // the DETAILS row keeps its existing "up to date" wording
+  assert.equal(state.found, '1.0.4');
+});
+
+test('a check that resolves without an event does not leave the card checking', async () => {
+  const autoUpdater = fakeAutoUpdater();
+  autoUpdater.checkForUpdates = async () => {}; // a build that never emits an outcome
+  const updater = selfUpdate.createSelfUpdate({ appVersion: '1.0.4', portable: false, autoUpdater });
+  updater.init();
+  const state = await updater.check();
+  assert.equal(state.phase, 'idle');
+});
+
+test('a check already running is not started a second time', async () => {
+  const autoUpdater = fakeAutoUpdater();
+  let started = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  autoUpdater.checkForUpdates = async () => {
+    started += 1;
+    await gate;
+  };
+  const updater = selfUpdate.createSelfUpdate({ appVersion: '1.0.4', portable: false, autoUpdater });
+  updater.init();
+  const first = updater.check();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(updater.snapshot().phase, 'checking');
+  const second = await updater.check();
+  assert.equal(second.phase, 'checking');
+  assert.equal(started, 1); // the second call joined the first, it did not start another
+  release();
+  await first;
 });

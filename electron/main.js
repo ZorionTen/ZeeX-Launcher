@@ -102,9 +102,43 @@ const state = {
 
 // The engine's download, as the DETAILS card draws it: nothing at all when idle, a percentage
 // while the bytes arrive, and one short line for what happened. Kept beside `gpuSetup` because
-// both are pushed to the renderer on the same `state` channel.
-const ENGINE_UPDATE_IDLE = { phase: 'idle', percent: null, received: 0, total: null, error: '' };
+// both are pushed to the renderer on the same `state` channel. `latest`/`checkedAt` are the
+// ENGINE card's own: the newest tag a check found and when that check ran; `checking` disables
+// the card's button for the whole check, download included.
+const ENGINE_UPDATE_IDLE = {
+  phase: 'idle',
+  percent: null,
+  received: 0,
+  total: null,
+  error: '',
+  latest: '',
+  latestAt: '',
+  checkedAt: '',
+  checking: false,
+};
 const engineUpdate = { ...ENGINE_UPDATE_IDLE };
+
+// What the ENGINE card draws from launcher.json: the record the updater wrote when it last
+// downloaded a build (`version`, `sha256`, `at`). The file itself carries no version resource.
+function resetEngineProgress() {
+  engineUpdate.phase = 'idle';
+  engineUpdate.percent = null;
+  engineUpdate.received = 0;
+  engineUpdate.total = null;
+  engineUpdate.error = '';
+}
+
+// ZX.exe as the card measures it: the only identity the file itself has (its size and modified
+// time). Null when there is no engine file to stat.
+function engineFileInfo() {
+  if (!gameFound) return null;
+  try {
+    const info = fs.statSync(configStore.engineExe(gameDir));
+    return { size: info.size, modified: new Date(info.mtimeMs).toISOString() };
+  } catch (error) {
+    return null;
+  }
+}
 
 // NVIDIA's shader heap: checked when the panel is up and after an engine install. The one
 // automatic elevation per session lives inside this object; its state is pushed to the card.
@@ -211,6 +245,7 @@ function loadingSnapshot() {
     running: false,
     gpu: gpuSetup.snapshot(),
     engineUpdate: { ...engineUpdate },
+    engineFile: null,
     status: state.status,
   };
 }
@@ -242,6 +277,7 @@ function snapshot() {
     running,
     gpu: gpuSetup.snapshot(),
     engineUpdate: { ...engineUpdate },
+    engineFile: engineFileInfo(),
     status: state.status,
   };
 }
@@ -365,7 +401,8 @@ async function installStagedEngine() {
   if (!configStore.hasExe(gameDir)) return false;
   state.pickError = '';
   // The download this card was describing has just been installed: there is nothing left to say.
-  Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
+  // The newest-release value stays: it is still the last release a check found.
+  resetEngineProgress();
   setStatus('The engine was installed; Save and play starts it.');
   // A new/renamed engine can be missing from the driver's profile: check again (no admin).
   gpuSetup.check({ engine: configStore.engineExe(gameDir) }).catch(() => {});
@@ -547,12 +584,18 @@ async function playOnce() {
 let updateBusy = false;
 
 async function runUpdateCheck({ quiet = false } = {}) {
-  if (updateBusy || SHOTS_MODE || !gameFound) return;
+  // One engine check at a time: a press while the startup check is running joins it rather than
+  // starting a second.
+  if (updateBusy) return { ok: false, busy: true };
+  // Nothing to check against; the card's button is off for the same reason.
+  if (SHOTS_MODE || !gameFound) return { ok: false, error: 'no game folder' };
   updateBusy = true;
-  // Nothing from the previous run: the card starts silent, so a stale "42 %" never reappears
-  // over a check that has not reached its download yet.
-  Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
+  // Nothing from the previous run but the identity the card keeps: the card starts silent, so a
+  // stale "42 %" never reappears over a check that has not reached its download yet.
+  resetEngineProgress();
+  engineUpdate.checking = true;
   if (!quiet) setStatus('Checking GitHub for a newer engine…');
+  pushState();
   try {
     const result = await updater.checkForUpdate({
       gameDir,
@@ -570,6 +613,13 @@ async function runUpdateCheck({ quiet = false } = {}) {
       },
     });
     config.lastUpdateCheck = new Date().toISOString();
+    // The ENGINE card's "found" value: the newest tag this check saw, kept when a later check
+    // fails. It is the check's finding, not an install record.
+    engineUpdate.checkedAt = config.lastUpdateCheck;
+    if (result.latest) {
+      engineUpdate.latest = String(result.latest);
+      engineUpdate.latestAt = config.lastUpdateCheck;
+    }
     if (result.update) config.update = result.update;
     try {
       configStore.writeConfig(config);
@@ -589,18 +639,23 @@ async function runUpdateCheck({ quiet = false } = {}) {
       engineUpdate.error = result.status;
       setStatus(result.status, true);
     } else {
-      Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
+      resetEngineProgress();
       setStatus(result.status, /failed|rejected/.test(result.status));
     }
     pushState();
+    return { ok: true, status: result.status, latest: engineUpdate.latest };
   } catch (error) {
     // A check that throws still leaves the card truthful rather than spinning on "Updating…".
+    engineUpdate.checkedAt = new Date().toISOString();
     engineUpdate.phase = 'failed';
     engineUpdate.error = `update check failed (${error.message})`;
     setStatus(engineUpdate.error, true);
     pushState();
+    return { ok: false, error: engineUpdate.error };
   } finally {
+    engineUpdate.checking = false;
     updateBusy = false;
+    pushState();
   }
 }
 
@@ -857,6 +912,10 @@ function registerIpc() {
     pushState();
     return { ok, state: result };
   });
+
+  // The ENGINE card's Check again: the same release check the startup run uses, on demand. The
+  // busy guard inside runUpdateCheck keeps a second press from starting another one.
+  ipcMain.handle('engine:check', async () => runUpdateCheck({ quiet: false }));
 
   // The launcher's own update, on demand from the Launcher page.
   ipcMain.handle('self:check', async () => {

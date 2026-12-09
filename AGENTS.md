@@ -69,3 +69,5 @@ capture (`%LOCALAPPDATA%\larp\logs\launcher-play.log`) — built and deployed be
 yet on the release page.
 1.0.13: the streamed engine download and the DETAILS card's **Engine update** row (percent,
 `Updating…`, `Updated — installs on next play`) — pending its build.
+1.0.14: the DETAILS area's **ENGINE** and **LAUNCHER** cards (install record, local timestamps,
+per-card **Check again**) — pending its build.

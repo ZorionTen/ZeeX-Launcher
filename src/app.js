@@ -6,6 +6,7 @@
 import { hasUnsavedChanges } from './dirty.mjs';
 import { navMeta } from './nav-meta.mjs';
 import { engineUpdateRow } from './engine-update.mjs';
+import { detailsKey, engineDetails, launcherDetails } from './details-card.mjs';
 
 const api = window.zeex;
 
@@ -574,6 +575,8 @@ function renderLauncherPage() {
 
   el.content.appendChild(built.section);
   renderDetailsCard();
+  renderEngineCard();
+  renderLauncherCard();
   // The custom launch command is a developer affordance: nothing on a player's panel runs a
   // command line in place of ZX.exe.
   if (state.launcher.developer) renderCommandCard();
@@ -581,16 +584,9 @@ function renderLauncherPage() {
   renderLinks();
 }
 
-// What the DETAILS card depends on: the launcher's update phase, the engine's download and the
-// GPU row.
-function detailKey(payload) {
-  const self = payload && payload.selfUpdate;
-  const gpu = (payload && payload.gpu) || {};
-  const engine = (payload && payload.engineUpdate) || {};
-  const selfKey = self ? `${self.phase}|${self.latest}|${self.progress}` : '';
-  const engineKey = `${engine.phase || ''}|${engine.percent == null ? '' : engine.percent}|${engine.error || ''}`;
-  return `${selfKey}|engine:${engineKey}|gpu:${gpu.phase || ''}|${gpu.mb || ''}|${gpu.detail || ''}`;
-}
+// The card key is the pure module's: the Launcher page re-renders when anything the cards draw
+// has changed -- a check that starts or finishes, a new release, a new install record, a newer
+// file -- and not for an ordinary value change elsewhere.
 
 // The GPU row: NVIDIA's per-application shader heap. "Set up" is the only way the player ever
 // sees an admin prompt, and declining it leaves Play working.
@@ -732,6 +728,81 @@ function detailButton(label, style, onClick) {
   button.textContent = label;
   button.addEventListener('click', onClick);
   return button;
+}
+
+// A read-only row for the ENGINE and LAUNCHER cards: label on the left, a monospace value on the
+// right, and the explanation as the whole row's tooltip (a value nobody can act on still says
+// where it came from).
+function valueRow(info) {
+  const element = document.createElement('div');
+  element.className = 'row';
+  if (info.title) element.title = info.title;
+  element.appendChild(rowText({ label: info.label, note: '' }));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  const value = document.createElement('span');
+  value.className = 'version-value';
+  value.textContent = info.value;
+  value.title = info.title || '';
+  control.appendChild(value);
+  element.appendChild(control);
+  return element;
+}
+
+// The card's own Check again: disabled and reading "Checking…" while its check runs, so a second
+// press cannot start another one.
+function checkRow(button, onClick) {
+  const actions = document.createElement('div');
+  actions.className = 'details-actions';
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'btn compact outline';
+  element.textContent = button.label;
+  element.disabled = !!button.disabled;
+  element.title = button.title || '';
+  element.addEventListener('click', () => {
+    Promise.resolve(onClick()).catch(() => {});
+  });
+  actions.appendChild(element);
+  return actions;
+}
+
+// The engine's identity: ZX.exe has no version resource, so the record the updater keeps in
+// launcher.json is what names it, with the file's own size and modified time when there is no
+// record. The engine-update progress row in DETAILS stays where it was; these rows never repeat it.
+function renderEngineCard() {
+  const engine = state.engineUpdate || {};
+  const info = engineDetails({
+    update: state.update,
+    latest: engine.latest || '',
+    latestAt: engine.latestAt || '',
+    checkedAt: engine.checkedAt || '',
+    file: state.engineFile || null,
+    checking: !!engine.checking,
+    canCheck: !!state.gameFound,
+  });
+  const built = card('ENGINE',
+    'ZX.exe carries no version resource; the release record in launcher.json is its identity.');
+  for (const item of info.rows) built.rowsBox.appendChild(valueRow(item));
+  built.rowsBox.appendChild(checkRow(info.button, () => api.checkEngineUpdate()));
+  el.content.appendChild(built.section);
+}
+
+// The launcher's own build, beside the engine's: the running version, the newest release the
+// self-update check found, and its own Check again (the same check DETAILS already runs, not a
+// second one). No install date is recorded anywhere, so the row says so instead of guessing.
+function renderLauncherCard() {
+  const self = state.selfUpdate || {};
+  const info = launcherDetails({
+    version: self.version || '',
+    found: self.found || self.latest || '',
+    phase: self.phase || 'idle',
+  });
+  const built = card('LAUNCHER',
+    'The running build, and the newest release the self-update check found.');
+  for (const item of info.rows) built.rowsBox.appendChild(valueRow(item));
+  built.rowsBox.appendChild(checkRow(info.button, () => api.checkSelfUpdate()));
+  el.content.appendChild(built.section);
 }
 
 // What the card says under Latest: the same words the footer uses.
@@ -935,7 +1006,7 @@ function wire() {
     updateDirty();
     updateNavMeta();
     // The DETAILS card follows the update and the GPU row as they change.
-    const key = detailKey(state);
+    const key = detailsKey(state);
     if (key !== lastSelfKey) {
       lastSelfKey = key;
       const page = state.pages[pageIndex];
@@ -955,7 +1026,7 @@ async function boot() {
   // The shell is on the screen now; the panel itself arrives with the first full state, which the
   // main process pushes as soon as the game folder and launcher.json have been read.
   if (!state.loading) {
-    lastSelfKey = detailKey(state);
+    lastSelfKey = detailsKey(state);
     renderNav();
     updateFolder();
     updatePlay();
