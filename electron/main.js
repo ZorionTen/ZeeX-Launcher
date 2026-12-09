@@ -100,6 +100,12 @@ const state = {
   pickError: '',
 };
 
+// The engine's download, as the DETAILS card draws it: nothing at all when idle, a percentage
+// while the bytes arrive, and one short line for what happened. Kept beside `gpuSetup` because
+// both are pushed to the renderer on the same `state` channel.
+const ENGINE_UPDATE_IDLE = { phase: 'idle', percent: null, received: 0, total: null, error: '' };
+const engineUpdate = { ...ENGINE_UPDATE_IDLE };
+
 // NVIDIA's shader heap: checked when the panel is up and after an engine install. The one
 // automatic elevation per session lives inside this object; its state is pushed to the card.
 const gpuSetup = createGpuSetup({
@@ -204,6 +210,7 @@ function loadingSnapshot() {
     update: null,
     running: false,
     gpu: gpuSetup.snapshot(),
+    engineUpdate: { ...engineUpdate },
     status: state.status,
   };
 }
@@ -234,6 +241,7 @@ function snapshot() {
     update: config.update,
     running,
     gpu: gpuSetup.snapshot(),
+    engineUpdate: { ...engineUpdate },
     status: state.status,
   };
 }
@@ -356,6 +364,8 @@ async function installStagedEngine() {
   refreshGameDir();
   if (!configStore.hasExe(gameDir)) return false;
   state.pickError = '';
+  // The download this card was describing has just been installed: there is nothing left to say.
+  Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
   setStatus('The engine was installed; Save and play starts it.');
   // A new/renamed engine can be missing from the driver's profile: check again (no admin).
   gpuSetup.check({ engine: configStore.engineExe(gameDir) }).catch(() => {});
@@ -539,6 +549,9 @@ let updateBusy = false;
 async function runUpdateCheck({ quiet = false } = {}) {
   if (updateBusy || SHOTS_MODE || !gameFound) return;
   updateBusy = true;
+  // Nothing from the previous run: the card starts silent, so a stale "42 %" never reappears
+  // over a check that has not reached its download yet.
+  Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
   if (!quiet) setStatus('Checking GitHub for a newer engine…');
   try {
     const result = await updater.checkForUpdate({
@@ -546,6 +559,15 @@ async function runUpdateCheck({ quiet = false } = {}) {
       config,
       env: process.env,
       tokenFile: where.tokenFile,
+      // Already throttled in the updater (a whole percent, at most four a second), so this is a
+      // handful of snapshots, not a stream of them. Play is never waiting on any of it.
+      onProgress: (progress) => {
+        engineUpdate.phase = 'downloading';
+        engineUpdate.received = Number(progress.received) || 0;
+        engineUpdate.total = Number.isFinite(progress.total) ? progress.total : null;
+        engineUpdate.percent = Number.isFinite(progress.percent) ? progress.percent : null;
+        pushState();
+      },
     });
     config.lastUpdateCheck = new Date().toISOString();
     if (result.update) config.update = result.update;
@@ -555,7 +577,27 @@ async function runUpdateCheck({ quiet = false } = {}) {
       // the status already tells the story of the check itself
     }
     state.updateStatus = result.status;
-    setStatus(result.status, /failed|rejected/.test(result.status));
+    if (result.downloaded) {
+      // The bytes arrived: one short line, and the percentage row is done.
+      engineUpdate.phase = 'done';
+      engineUpdate.percent = 100;
+      engineUpdate.total = engineUpdate.total || engineUpdate.received;
+      setStatus('Updated — installs on next play');
+    } else if (/update download failed|update rejected/.test(result.status)) {
+      // The existing failure text, in the card and in the footer alike.
+      engineUpdate.phase = 'failed';
+      engineUpdate.error = result.status;
+      setStatus(result.status, true);
+    } else {
+      Object.assign(engineUpdate, ENGINE_UPDATE_IDLE);
+      setStatus(result.status, /failed|rejected/.test(result.status));
+    }
+    pushState();
+  } catch (error) {
+    // A check that throws still leaves the card truthful rather than spinning on "Updating…".
+    engineUpdate.phase = 'failed';
+    engineUpdate.error = `update check failed (${error.message})`;
+    setStatus(engineUpdate.error, true);
     pushState();
   } finally {
     updateBusy = false;

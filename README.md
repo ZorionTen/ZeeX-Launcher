@@ -211,6 +211,14 @@ launch. The repository constant lives in `electron/updater.js`. `ZorionTen/ZeeX`
 no token is required; one can still be given in `gh-token.txt` or `ZEEx_GH_TOKEN` for a
 rate-limited network.
 
+The download is streamed, so the **DETAILS** card is never silent while it runs: an **Engine
+update** row appears with the whole percent (`42 %`), or `Updating…` when the server sends no
+`content-length`. It becomes `Updated — installs on next play` once the bytes are verified, or the
+check's own failure line (in the same warm red as the footer) when the transfer or the check
+fails; either way the row goes away when the next check starts, and the card is untouched while
+nothing is downloading. Progress is pushed at most four times a second, and nothing about it
+blocks **Save and play**.
+
 **One-time step:** a launcher older than 1.0.4 has no self-updater. Install a 1.0.4-or-newer
 setup by hand once; from then on the card keeps it current. Each release must publish
 `latest.yml` next to the setup exe (`npm run dist` writes it) — without it the updater cannot see

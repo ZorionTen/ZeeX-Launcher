@@ -5,6 +5,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const { engineExe, stagedExe } = require('./config');
 
@@ -59,22 +61,92 @@ function statOf(file) {
   }
 }
 
-async function download(asset, target) {
+// A progress listener is told about the bytes as they arrive, at most four times a second: one
+// whole percent is worth a push, and a state with no size (no `content-length`) is kept alive on
+// the timer alone. Nothing is pushed once the transfer is over — the caller says what happened.
+const PROGRESS_INTERVAL_MS = 250;
+
+// The server's own length, or nothing. The release asset carries a size too, but a server that
+// does not send `content-length` must give an indeterminate row rather than a made-up percentage;
+// a gzipped proxy can also make the two disagree.
+function contentLength(response) {
+  const header = response.headers.get('content-length');
+  if (header == null) return null;
+  const size = Number(header);
+  return Number.isFinite(size) && size > 0 ? size : null;
+}
+
+async function download(asset, target, { onProgress } = {}) {
   const response = await fetch(asset.browser_download_url, {
     headers: { 'user-agent': 'ZeeX-Launcher', accept: 'application/octet-stream' },
     signal: AbortSignal.timeout(120000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const total = contentLength(response);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const part = `${target}.part`;
-  fs.writeFileSync(part, bytes);
+
+  let received = 0;
+  let sentAt = 0;
+  let sentPercent = null;
+  let sent = false;
+
+  const percentNow = () => (total ? Math.min(100, Math.floor((received / total) * 100)) : null);
+  const report = (force = false) => {
+    if (typeof onProgress !== 'function') return;
+    const percent = percentNow();
+    const at = Date.now();
+    const due = percent === null
+      ? at - sentAt >= PROGRESS_INTERVAL_MS
+      : percent !== sentPercent && at - sentAt >= PROGRESS_INTERVAL_MS;
+    if (!force && !due) return;
+    sent = true;
+    sentAt = at;
+    sentPercent = percent;
+    try {
+      onProgress({ received, total, percent });
+    } catch (error) {
+      // a listener that throws is no reason to lose a download
+    }
+  };
+
+  const count = new Transform({
+    transform(chunk, encoding, callback) {
+      received += chunk.length;
+      report();
+      callback(null, chunk);
+    },
+  });
+
+  try {
+    // The row says so from the first byte: "0 %" (or "Updating…") instead of a silent card.
+    report(true);
+    if (!response.body) throw new Error('the server sent no body');
+    await pipeline(Readable.fromWeb(response.body), count, fs.createWriteStream(part));
+  } catch (error) {
+    // No partial file: the transfer's own half-written `.part` goes with the failure.
+    try {
+      fs.unlinkSync(part);
+    } catch (ignored) {
+      // nothing was written
+    }
+    throw error;
+  }
+  if (sent && total && sentPercent !== 100) {
+    // A final whole percent, still before the caller hears about completion.
+    try {
+      onProgress({ received: Math.max(received, total), total, percent: 100 });
+    } catch (error) {
+      // a listener that throws is no reason to lose a download
+    }
+  }
   try {
     fs.unlinkSync(target);
   } catch (error) {
     // no previous download
   }
   fs.renameSync(part, target);
+  return { bytes: received, total };
 }
 
 // Compares the release asset with the stored record and the local ZX.exe.
@@ -87,6 +159,7 @@ async function checkForUpdate({
   env = process.env,
   tokenFile,
   endpoint = env.ZEEX_UPDATE_ENDPOINT || ENDPOINT,
+  onProgress = null,
 }) {
   const token = readToken(env, tokenFile);
   const headers = {
@@ -156,12 +229,17 @@ async function checkForUpdate({
   }
 
   try {
-    await download(asset, staged);
+    await download(asset, staged, { onProgress });
   } catch (error) {
     try {
       fs.unlinkSync(staged);
     } catch (ignored) {
       // nothing to clean up
+    }
+    try {
+      fs.unlinkSync(`${staged}.part`);
+    } catch (ignored) {
+      // the download removed its own partial file
     }
     return { status: `update download failed (${error.message})`, update: null, checked: true };
   }
@@ -189,6 +267,8 @@ async function checkForUpdate({
       at: new Date().toISOString(),
     },
     checked: true,
+    // This run fetched the asset: the card says what happened rather than staying silent.
+    downloaded: true,
   };
 }
 

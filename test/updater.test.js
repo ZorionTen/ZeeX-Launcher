@@ -56,6 +56,64 @@ async function release({ digest = `sha256:${hashOf(BINARY)}`, size = BINARY.leng
   };
 }
 
+// The same release, with the asset sent in pieces: a slow line stand-in that also decides
+// whether the server says how big the file is. `abortAfter` cuts the socket mid-transfer.
+async function feed({
+  chunks = 8,
+  delay = 70,
+  sendLength = true,
+  abortAfter = 0,
+} = {}) {
+  const hits = { asset: 0 };
+  const server = http.createServer(async (request, response) => {
+    if (request.url === '/release') {
+      const body = JSON.stringify({
+        tag_name: 'v2026.12.05.01-zeex',
+        assets: [{
+          name: 'ZX.exe',
+          size: BINARY.length,
+          updated_at: '2026-12-05T13:00:00Z',
+          digest: `sha256:${hashOf(BINARY)}`,
+          browser_download_url: `http://127.0.0.1:${server.address().port}/asset/ZX.exe`,
+        }],
+      });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(body);
+      return;
+    }
+    if (request.url === '/asset/ZX.exe') {
+      hits.asset += 1;
+      const headers = { 'content-type': 'application/octet-stream' };
+      // No content-length means a chunked response: the launcher must go indeterminate.
+      if (sendLength) headers['content-length'] = BINARY.length;
+      response.writeHead(200, headers);
+      const step = Math.ceil(BINARY.length / chunks);
+      for (let at = 0; at < BINARY.length; at += step) {
+        if (abortAfter > 0 && at >= abortAfter) {
+          request.destroy();
+          return;
+        }
+        response.write(BINARY.subarray(at, Math.min(at + step, BINARY.length)));
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      response.end();
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    endpoint: `http://127.0.0.1:${server.address().port}/release`,
+    hits,
+    // The client keeps the socket alive; a test must not wait out the server's keep-alive.
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(resolve);
+    }),
+  };
+}
+
 function gameDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-update-'));
 }
@@ -161,6 +219,93 @@ test('a ZX.exe of the release size and not older is up to date', async () => {
     const result = await check(dir, server);
     assert.equal(result.status, 'ZX.exe is up to date');
     assert.equal(server.hits.asset, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+// The card's numbers come from here: whole percents, throttled, and only while the bytes move.
+test('the download reports whole percentages while it streams', async () => {
+  const server = await feed({ chunks: 8, delay: 70 });
+  const dir = gameDir();
+  const seen = [];
+  try {
+    const result = await check(dir, server, {
+      onProgress: (progress) => seen.push(progress),
+    });
+    assert.equal(result.status, 'ZX.exe update ready — it installs on the next play');
+    assert.equal(result.downloaded, true);
+    assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe.new')).equals(BINARY), true);
+
+    assert.ok(seen.length >= 2, `pushes: ${seen.length}`);
+    // The row appears with the first byte rather than after the transfer.
+    assert.deepEqual(seen[0], { received: 0, total: BINARY.length, percent: 0 });
+    assert.deepEqual(seen[seen.length - 1], {
+      received: Math.max(seen[seen.length - 1].received, BINARY.length),
+      total: BINARY.length,
+      percent: 100,
+    });
+    for (const progress of seen) {
+      assert.equal(progress.total, BINARY.length);
+      assert.equal(Number.isInteger(progress.percent), true);
+      assert.ok(progress.percent >= 0 && progress.percent <= 100, `percent ${progress.percent}`);
+    }
+    for (let index = 1; index < seen.length; index += 1) {
+      assert.ok(seen[index].percent >= seen[index - 1].percent, 'percentages only go up');
+    }
+    // Eight pieces over ~0.5 s cannot become eight pushes: at most four a second.
+    assert.ok(seen.length <= 6, `pushes: ${seen.length}`);
+  } finally {
+    await server.close();
+  }
+});
+
+test('no content-length: the pushes carry no percentage at all', async () => {
+  const server = await feed({ chunks: 6, delay: 80, sendLength: false });
+  const dir = gameDir();
+  const seen = [];
+  try {
+    const result = await check(dir, server, {
+      onProgress: (progress) => seen.push(progress),
+    });
+    assert.equal(result.status, 'ZX.exe update ready — it installs on the next play');
+    assert.ok(seen.length >= 2, `pushes: ${seen.length}`);
+    for (const progress of seen) {
+      assert.equal(progress.total, null);
+      assert.equal(progress.percent, null);
+    }
+    // The size check still passes: the release API's own size is what is verified.
+    assert.equal(fs.readFileSync(path.join(dir, 'zx', 'ZX.exe.new')).equals(BINARY), true);
+  } finally {
+    await server.close();
+  }
+});
+
+test('nothing is pushed once the download is over', async () => {
+  const server = await feed({ chunks: 4, delay: 60 });
+  const dir = gameDir();
+  const seen = [];
+  try {
+    await check(dir, server, { onProgress: (progress) => seen.push(progress) });
+    const afterDownload = seen.length;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(seen.length, afterDownload);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a stream cut mid-transfer fails cleanly: no .part, no staged file', async () => {
+  const server = await feed({ chunks: 8, delay: 20, abortAfter: BINARY.length / 2 });
+  const dir = gameDir();
+  try {
+    const result = await check(dir, server);
+    assert.match(result.status, /update download failed/);
+    assert.equal(result.update, null);
+    assert.equal(result.downloaded, undefined);
+    const zx = path.join(dir, 'zx');
+    const left = fs.existsSync(zx) ? fs.readdirSync(zx) : [];
+    assert.deepEqual(left, []);
   } finally {
     await server.close();
   }

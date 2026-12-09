@@ -5,6 +5,7 @@
 
 import { hasUnsavedChanges } from './dirty.mjs';
 import { navMeta } from './nav-meta.mjs';
+import { engineUpdateRow } from './engine-update.mjs';
 
 const api = window.zeex;
 
@@ -580,12 +581,15 @@ function renderLauncherPage() {
   renderLinks();
 }
 
-// What the DETAILS card depends on: the launcher's update phase and the GPU row.
+// What the DETAILS card depends on: the launcher's update phase, the engine's download and the
+// GPU row.
 function detailKey(payload) {
   const self = payload && payload.selfUpdate;
   const gpu = (payload && payload.gpu) || {};
+  const engine = (payload && payload.engineUpdate) || {};
   const selfKey = self ? `${self.phase}|${self.latest}|${self.progress}` : '';
-  return `${selfKey}|gpu:${gpu.phase || ''}|${gpu.mb || ''}|${gpu.detail || ''}`;
+  const engineKey = `${engine.phase || ''}|${engine.percent == null ? '' : engine.percent}|${engine.error || ''}`;
+  return `${selfKey}|engine:${engineKey}|gpu:${gpu.phase || ''}|${gpu.mb || ''}|${gpu.detail || ''}`;
 }
 
 // The GPU row: NVIDIA's per-application shader heap. "Set up" is the only way the player ever
@@ -634,6 +638,24 @@ function gpuRow(gpu) {
   return row;
 }
 
+// The engine's download, when there is one: "42 %" while the bytes arrive, "Updating…" when the
+// server sends no size, and one short line once it is done or has failed. Nothing is drawn while
+// idle, so the card looks exactly as it did before this row existed.
+function engineRow(info) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.appendChild(rowText({ label: info.label, note: '' }));
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  const value = document.createElement('span');
+  value.className = `version-value${info.tone === 'error' ? ' error' : ''}`;
+  value.id = 'engineUpdateValue';
+  value.textContent = info.value;
+  control.appendChild(value);
+  row.appendChild(control);
+  return row;
+}
+
 // The launcher's own version and update, beside the engine's (which is what STARTUP and Play
 // are about). A stale install is visible at a glance here.
 function renderDetailsCard() {
@@ -670,6 +692,9 @@ function renderDetailsCard() {
   built.rowsBox.appendChild(latestRow);
 
   built.rowsBox.appendChild(gpuRow(state.gpu));
+
+  const engineLine = engineUpdateRow(state.engineUpdate);
+  if (engineLine) built.rowsBox.appendChild(engineRow(engineLine));
 
   const statusRow = document.createElement('div');
   statusRow.className = 'row stack';

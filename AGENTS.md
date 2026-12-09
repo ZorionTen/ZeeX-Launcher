@@ -67,3 +67,5 @@ is released, not when the code lands.
 1.0.12: the **Frame generator** row (MVFG default), sharpness off by default, and the Play log
 capture (`%LOCALAPPDATA%\larp\logs\launcher-play.log`) — built and deployed beside the game, not
 yet on the release page.
+1.0.13: the streamed engine download and the DETAILS card's **Engine update** row (percent,
+`Updating…`, `Updated — installs on next play`) — pending its build.
