@@ -64,8 +64,4 @@ release. Deploy the portable beside the game for the local machine.
 Things already in the tree that only take effect once a build ships. Clear a line when its build
 is released, not when the code lands.
 
-- **Engine repository URL** — `electron/updater.js` asks for releases of `ZorionTen/ZeeX`
-  (the engine repo was renamed from `ZorionTen/StarX`). Installed launchers still reach it
-  through GitHub's redirect from the old name, so nothing is broken meanwhile; the next
-  build simply stops depending on the redirect. If the old name is ever reused for a
-  different repository, the redirect goes away and only a shipped build is safe.
+None. (The engine repository URL shipped in 1.0.11.)
