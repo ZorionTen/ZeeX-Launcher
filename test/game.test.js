@@ -30,7 +30,6 @@ test('the game is detached and not hidden: hiding would hide its own window too'
   // it out of the launcher's process group and gives it the console the engine frees.
   assert.equal(spec.detached, true);
   assert.equal(spec.windowsHide, false);
-  assert.equal(spec.stdio, 'ignore');
   assert.equal(spec.env.LARP_NO_CONSOLE, '1');
 
   // The custom command is started the same way.
@@ -40,8 +39,28 @@ test('the game is detached and not hidden: hiding would hide its own window too'
   });
   assert.equal(custom.detached, true);
   assert.equal(custom.windowsHide, false);
-  assert.equal(custom.stdio, 'ignore');
   assert.equal(custom.env.LARP_NO_CONSOLE, '1');
+});
+
+test('the engine output is captured to %LOCALAPPDATA%\\larp\\logs\\launcher-play.log', () => {
+  const spec = game.launchSpec({
+    gameDir: GAME_DIR,
+    env: { LOCALAPPDATA: 'C:\\L', PATH: 'C:\\Windows' },
+  });
+  assert.equal(spec.logFile, path.join('C:\\L', 'larp', 'logs', 'launcher-play.log'));
+
+  // The log is truncated per launch, and carries the launcher's own first line.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-log-'));
+  const file = path.join(dir, 'logs', 'launcher-play.log');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'a previous run\n');
+  const fd = game.openLaunchLog({ ...spec, file: ENGINE, logFile: file }, GAME_DIR);
+  fs.closeSync(fd);
+  const written = fs.readFileSync(file, 'utf8');
+  assert.match(written, /^# .* game /);
+  assert.match(written, /ZX\.exe/);
+  assert.match(written, /C:\\Games\\GTA6/);
+  assert.equal(written.includes('a previous run'), false);
 });
 
 test('the child environment is the panel: each row reaches its LARP_ variable', () => {

@@ -64,4 +64,6 @@ release. Deploy the portable beside the game for the local machine.
 Things already in the tree that only take effect once a build ships. Clear a line when its build
 is released, not when the code lands.
 
-None. (The engine repository URL shipped in 1.0.11.)
+1.0.12: the **Frame generator** row (MVFG default), sharpness off by default, and the Play log
+capture (`%LOCALAPPDATA%\larp\logs\launcher-play.log`) — built and deployed beside the game, not
+yet on the release page.

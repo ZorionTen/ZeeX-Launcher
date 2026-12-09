@@ -14,6 +14,7 @@ const {
   engineDir,
   engineExe,
   pendingExe,
+  playLogFile,
   stagedExe,
 } = require('./config');
 const { consoleProfile, engineEnv } = require('./engine');
@@ -187,6 +188,9 @@ async function waitForNoGame(gameDir, seconds) {
 // which the game's own top-level window inherits — the game then runs with no window at all.
 // Detached also keeps the game out of the launcher's process group, so closing the launcher does
 // not close it.
+//
+// The child's output is not a pipe (nothing to drain, nothing to hold the launcher): launchGame
+// opens `logFile` and hands the same file descriptor over as its stdout and stderr.
 function launchSpec({ gameDir, engine = {}, customCommand, env = process.env }) {
   const command = customCommand && customCommand.enabled ? String(customCommand.command || '').trim() : '';
   return {
@@ -205,28 +209,85 @@ function launchSpec({ gameDir, engine = {}, customCommand, env = process.env }) 
     kind: command ? 'command' : 'game',
     detached: true,
     windowsHide: false,
-    stdio: 'ignore',
+    logFile: playLogFile(env),
   };
+}
+
+// The launcher's own first line: when, what was started, and which build of it (the engine ships
+// no version resource, so size and file time are its build's identity; its own first output line
+// carries the build name). Never throws: a header that cannot be written is not a failed launch.
+function logHeader(spec, gameDir, at = new Date()) {
+  let build = 'not readable';
+  try {
+    const info = fs.statSync(spec.file);
+    build = `${info.size} bytes, modified ${new Date(info.mtimeMs).toISOString()}`;
+  } catch (error) {
+    // the spawn reports a file that is gone; the line still says what was asked for
+  }
+  return `# ${at.toISOString()} ${spec.kind} ${spec.file} (${build}) in ${gameDir}\n`;
+}
+
+// The log, truncated per launch, with the launcher's line in it. The caller closes the descriptor
+// once the child has its own copy.
+function openLaunchLog(spec, gameDir) {
+  fs.mkdirSync(path.dirname(spec.logFile), { recursive: true });
+  const fd = fs.openSync(spec.logFile, 'w');
+  try {
+    fs.writeSync(fd, logHeader(spec, gameDir));
+  } catch (error) {
+    // the child's output is still worth capturing without a header
+  }
+  return fd;
+}
+
+function closeQuietly(fd) {
+  try {
+    fs.closeSync(fd);
+  } catch (error) {
+    // already closed, or never opened
+  }
 }
 
 function launchGame({ gameDir, engine = {}, customCommand }) {
   const spec = launchSpec({ gameDir, engine, customCommand });
+  let fd = null;
+  let closed = false;
+  const closeLog = () => {
+    if (fd == null || closed) return;
+    closed = true;
+    closeQuietly(fd);
+  };
+  try {
+    fd = openLaunchLog(spec, gameDir);
+  } catch (error) {
+    // an unwritable log never stops a launch: the engine's output is then dropped, as before
+  }
+  // The same descriptor for both streams: the engine's stdout and stderr land in one file, and a
+  // file is not a pipe, so nothing has to be read to let the child run.
+  const stdio = fd == null ? 'ignore' : ['ignore', fd, fd];
   return new Promise((resolve, reject) => {
     let child;
     try {
       child = spawn(spec.file, spec.args, {
         cwd: spec.cwd,
         detached: spec.detached,
-        stdio: spec.stdio,
+        stdio,
         windowsHide: spec.windowsHide,
         env: spec.env,
       });
     } catch (error) {
+      closeLog();
       reject(error);
       return;
     }
-    child.once('error', reject);
+    // The child holds its own duplicate of the handle once spawned; the parent's copy closes, and
+    // only once (a second close could shut a descriptor number that has since been reused).
+    child.once('error', (error) => {
+      closeLog();
+      reject(error);
+    });
     child.once('spawn', () => {
+      closeLog();
       const pid = child.pid;
       child.unref();
       resolve({ pid, kind: spec.kind });
@@ -240,7 +301,9 @@ module.exports = {
   killProcesses,
   launchGame,
   launchSpec,
+  logHeader,
   looksLikeProgram,
+  openLaunchLog,
   prepareLaunch,
   swapIn,
   waitForNoGame,

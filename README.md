@@ -34,6 +34,7 @@ folders are its own and are never moved or written by the launcher:
 | `%LOCALAPPDATA%\darner\gh-token.txt` | launcher | Optional GitHub token for the engine release check. |
 | `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`) and the prompt atlas (`input_icons_kbm.gfx`). |
 | `%LOCALAPPDATA%\larp\` | engine | Its own data, saves, settings and logs. |
+| `%LOCALAPPDATA%\larp\logs\launcher-play.log` | launcher | The engine's stdout and stderr from the last Play, truncated at each launch, with the launcher's own first line (time, command, build, game folder). |
 | `<game>\zx\` | engine | `ZX.exe` and the staged updates. |
 
 The game folder is read from `launcher.json`, then `game-dir.txt`, then the folder the earlier
@@ -98,9 +99,10 @@ And from the rows (General):
 | `LARP_DISPLAY_MODE` | `borderless`, `windowed` | Borderless fullscreen (the engine queues the same mode for `fullscreen`/`exclusive`) or a movable window. Unset is windowed; the panel always sets it. |
 | `LARP_UPSCALER` | `off`, `dlss`, `fsr` | The tree also accepts `dittosr`, which needs its own folder and ini; the panel does not offer it. |
 | `LARP_UPSCALER_SCALE` | `native`, `ultra quality`, `quality`, `balanced`, `performance`, `ultra performance` | The spaces are part of the accepted names. |
-| `LARP_FRAME_GENERATION` | `off`, `2x`, `3x`, `4x`, `5x`, `6x` | Needs an upscaler. |
+| `LARP_FRAME_GENERATION` | `off`, `2x`, `3x`, `4x`, `5x`, `6x` | Needs an upscaler. `2x` is one generated picture per title frame, `6x` is five. |
+| `LARP_FRAME_GENERATOR` | `dlss`, `fsr`, `mvfg`, `ditto` | The panel's default is `mvfg`, the layer's own: DLSS needs an RTX 40 or newer, FSR needs AMD's frame-generation runtime, DittoSR needs its ini. |
 | `LARP_FRAME_RATE` | `30`, `40`, `60` | The engine has no "none" choice in its menu; leaving it unset is the only uncapped state, and the panel always pins one. |
-| `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off. |
+| `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off, and is the panel's default (the bench launchers' value). |
 | `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Set only while the prompt atlas row is On. |
 
 The game is started detached, with `windowsHide` **off**: a hidden start
@@ -110,6 +112,13 @@ launcher does not close it.
 
 A custom launch command (developer mode) runs `cmd.exe /c <text>` in the game folder instead of
 the `zx\ZX.exe` line, with the same environment.
+
+The engine's stdout and stderr are captured to
+`%LOCALAPPDATA%\larp\logs\launcher-play.log`, truncated at each launch (the folder is made if it
+is missing). The launcher opens the file, writes its own first line (time, command, build, game
+folder) and hands the same descriptor to the child as both streams: no pipe to drain, nothing
+added to the launch, and the detached start is unchanged. A log that cannot be written never
+stops a launch.
 
 ## GPU setup (NVIDIA)
 
@@ -146,9 +155,10 @@ The player's page is General:
 | Display | `LARP_DISPLAY_MODE` | Fullscreen (borderless) or windowed. `fullscreen`/`exclusive` resolve to the same borderless mode and are not offered separately. |
 | Upscaler | `LARP_UPSCALER` | The title's own (off), DLSS or FSR. |
 | Upscaler scale | `LARP_UPSCALER_SCALE` | native, ultra quality, quality, balanced, performance, ultra performance. |
-| Frame generation | `LARP_FRAME_GENERATION` | off, 2x–6x. |
+| Frame generation | `LARP_FRAME_GENERATION` | off, 2x–6x (one to five generated pictures per title frame). |
+| Frame generator | `LARP_FRAME_GENERATOR` | MVFG (the layer's own, default), DLSS (RTX 40 or newer), FSR (its runtime), DittoSR (its ini). |
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
-| Sharpness | `LARP_SHARPENING` | 0 to 1 after the upscale. |
+| Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
 | Button prompts | `LARP_REPLACE_STREAMS` | The enhanced keyboard-and-gamepad atlas, or the game's own icons. |
 
 Developer mode adds Advanced, with the diagnostics that have a reader in this tree:
@@ -167,12 +177,12 @@ Rows of the old Darner panel that were replaced: the DLSS mode and its fixed int
 frame generation, frame rate, sharpness, and the prompt atlas.
 
 Rows that were dropped: texture detail, texture memory share, wait-for-missing-pipelines (and
-the held-frame limit it wrote), the shader optimiser mask, pre-render ahead, frame-generation
-technology, fullscreen, mouse and keyboard, vehicle auto-centre and the on-screen stats line.
+the held-frame limit it wrote), the shader optimiser mask, pre-render ahead, fullscreen, mouse and
+keyboard, vehicle auto-centre and the on-screen stats line.
 Most have no reader in this tree (texture room, waits, the bisect-only shader mask, sweep-ahead);
-the rest (`LARP_TEXTURE_DETAIL`, `LARP_FRAME_GENERATOR`, `LARP_CONTROLS`,
-`LARP_VEHICLE_AUTO_CENTER`, `LARP_DISPLAY_MODE`) exist but are not part of the requested panel,
-and the stats line is replaced by the layer's own performance overlay.
+the rest (`LARP_TEXTURE_DETAIL`, `LARP_CONTROLS`, `LARP_VEHICLE_AUTO_CENTER`,
+`LARP_DISPLAY_MODE`) exist but are not part of the requested panel, and the stats line is replaced
+by the layer's own performance overlay.
 
 ## Updates
 

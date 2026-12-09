@@ -83,7 +83,7 @@
             {
               "key": "LARP_FRAME_GENERATION",
               "label": "Frame generation",
-              "note": "Pictures generated between the title's frames: smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
+              "note": "Pictures generated between the title's frames: 2x is one generated picture to each title frame, 6x is five. Smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
               "default": "off",
               "choices": [
                 { "value": "off", "text": "off" },
@@ -92,6 +92,18 @@
                 { "value": "4x", "text": "4x" },
                 { "value": "5x", "text": "5x" },
                 { "value": "6x", "text": "6x" }
+              ]
+            },
+            {
+              "key": "LARP_FRAME_GENERATOR",
+              "label": "Frame generator",
+              "note": "What makes the pictures between the title's frames. DLSS needs an RTX 40 or newer; FSR needs AMD's frame-generation runtime installed; MVFG is the layer's own and always available; DittoSR uses its dittosr.ini.",
+              "default": "mvfg",
+              "choices": [
+                { "value": "dlss", "text": "DLSS (RTX 40 or newer)" },
+                { "value": "fsr", "text": "FSR (its runtime)" },
+                { "value": "mvfg", "text": "MVFG (the layer's own)" },
+                { "value": "ditto", "text": "DittoSR (its ini)" }
               ]
             },
             {
@@ -108,8 +120,8 @@
             {
               "key": "LARP_SHARPENING",
               "label": "Sharpness",
-              "note": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS.",
-              "default": "0.55",
+              "note": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS. Off is the bench launchers' value.",
+              "default": "0",
               "choices": [
                 { "value": "0", "text": "0 (off)" },
                 { "value": "0.25", "text": "0.25" },

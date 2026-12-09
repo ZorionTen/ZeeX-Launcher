@@ -35,9 +35,13 @@ function homeFrom(env) {
   return path.join(localAppData, 'darner');
 }
 
+function localAppDataFrom(env = process.env) {
+  return env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+}
+
 function paths(env = process.env) {
   const home = homeFrom(env);
-  const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const localAppData = localAppDataFrom(env);
   // The folder the layer used before this launcher; read for the game folder only. Never written.
   const legacy = path.join(localAppData, 'victory');
   return {
@@ -50,6 +54,12 @@ function paths(env = process.env) {
     legacyGameDirFile: path.join(legacy, 'game-dir.txt'),
     legacyIni: path.join(legacy, 'panel.ini'),
   };
+}
+
+// The engine's stdout+stderr, captured by Play: one file, truncated at each launch. It sits in
+// %LOCALAPPDATA%\larp\logs beside the engine's own logs (larp keeps its data under larp\).
+function playLogFile(env = process.env) {
+  return path.join(localAppDataFrom(env), 'larp', 'logs', 'launcher-play.log');
 }
 
 // The launcher's folder, made if need be. Nothing is moved into it: the engine's folders
@@ -325,6 +335,7 @@ module.exports = {
   normalizeConfig,
   paths,
   pendingExe,
+  playLogFile,
   readConfig,
   readGameDirFile,
   resolveGameDir,

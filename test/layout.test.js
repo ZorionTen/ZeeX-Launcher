@@ -31,6 +31,7 @@ test('General is the player page: console, picture rows and the prompt atlas', (
     'LARP_UPSCALER',
     'LARP_UPSCALER_SCALE',
     'LARP_FRAME_GENERATION',
+    'LARP_FRAME_GENERATOR',
     'LARP_FRAME_RATE',
     'LARP_SHARPENING',
     'LARP_REPLACE_STREAMS',
@@ -66,6 +67,16 @@ test('every row has a default among its choices, and the engine-accepted spellin
   const frameGen = rows.find((row) => row.key === 'LARP_FRAME_GENERATION');
   assert.deepEqual(frameGen.choices.map((choice) => choice.value),
     ['off', '2x', '3x', '4x', '5x', '6x']);
+  assert.equal(frameGen.default, 'off');
+  const generator = rows.find((row) => row.key === 'LARP_FRAME_GENERATOR');
+  assert.equal(generator.label, 'Frame generator');
+  assert.equal(generator.default, 'mvfg');
+  assert.deepEqual(generator.choices.map((choice) => choice.value),
+    ['dlss', 'fsr', 'mvfg', 'ditto']);
+  assert.match(generator.note, /RTX 40 or newer/);
+  assert.match(generator.note, /always available/);
+  const sharpening = rows.find((row) => row.key === 'LARP_SHARPENING');
+  assert.equal(sharpening.default, '0');
   const frameRate = rows.find((row) => row.key === 'LARP_FRAME_RATE');
   assert.deepEqual(frameRate.choices.map((choice) => choice.value), ['30', '40', '60']);
   const display = rows.find((row) => row.key === 'LARP_DISPLAY_MODE');

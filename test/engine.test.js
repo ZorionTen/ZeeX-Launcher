@@ -50,8 +50,9 @@ test('the picture rows become the variables the engine reads', () => {
     LARP_UPSCALER: 'dlss',
     LARP_UPSCALER_SCALE: 'quality',
     LARP_FRAME_GENERATION: '2x',
+    LARP_FRAME_GENERATOR: 'mvfg',
     LARP_FRAME_RATE: '60',
-    LARP_SHARPENING: '0.55',
+    LARP_SHARPENING: '0',
     LARP_REPLACE_STREAMS: 'off',
   }, { gameDir: GAME_DIR, env: BASE_ENV });
   assert.equal(env.LARP_RESOLUTION, '1920x1080');
@@ -59,8 +60,9 @@ test('the picture rows become the variables the engine reads', () => {
   assert.equal(env.LARP_UPSCALER, 'dlss');
   assert.equal(env.LARP_UPSCALER_SCALE, 'quality');
   assert.equal(env.LARP_FRAME_GENERATION, '2x');
+  assert.equal(env.LARP_FRAME_GENERATOR, 'mvfg');
   assert.equal(env.LARP_FRAME_RATE, '60');
-  assert.equal(env.LARP_SHARPENING, '0.55');
+  assert.equal(env.LARP_SHARPENING, '0');
   assert.equal(Object.prototype.hasOwnProperty.call(env, 'console'), false);
 
   const windowed = engine.engineEnv({ LARP_DISPLAY_MODE: 'windowed' },
