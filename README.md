@@ -171,6 +171,7 @@ Developer mode adds Advanced, with the diagnostics that have a reader in this tr
 | D3D12 debug layer | `LARP_D3D12_DEBUG` | Validation layer where the SDK has it. |
 | Card times | `LARP_CARD_TIMES` | Per-frame card time by what ran, at exit. |
 | Name GPU objects | `LARP_NAME_OBJECTS` | Names objects so a crash report or capture says which one failed. |
+| Diagnostics | `LARP_SHOWS` | The engine's descriptor and streamed-texture checks, written to the play log. A checkbox, off by default: set to `1` only while ticked, absent when off. Slower; for support. |
 
 Rows of the old Darner panel that were replaced: the DLSS mode and its fixed internal heights
 (now the engine computes the render size from the upscaler and scale), the output resolution,
@@ -275,7 +276,12 @@ Schema:
   optional `console`, and `sections[]`.
 - `sections[]` — `title`, optional `hint`, and `rows[]`.
 - `rows[]` — `key` (the `LARP_*` variable the row sets, or `console` for the console card),
-  `label`, `note`, `default`, optional `when`, optional `variants`, and `choices[]`.
+  `label`, `note`, `default`, optional `when`, optional `variants`, `choices[]`, and optional
+  `type` (`select`, the default, or `toggle`), `tooltip` and `on`.
+- `type: "toggle"` — the row is a checkbox instead of a select: `default` is the off value
+  (usually `""`, which leaves the variable unset) and `on` is what ticking it stores. Its two
+  values become choices (`off`, then `on`), so it saves and launches like every other row.
+  A toggle without a distinct `on` is dropped. `tooltip` becomes the row's hover text.
 - `console` — one radio-style control per page: `key`, `title`, `default`, and `options[]` of
   `{ value, label, detail }`. It becomes the `--console` switch, not an environment variable.
 - `when` — `{ "key": "LARP_…", "equals": "value" }` or `{ "in": ["a", "b"] }`. A row is shown only

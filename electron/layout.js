@@ -110,9 +110,15 @@ function readRow(raw, notes, seenKeys) {
     notes.push(`duplicate row ${key} - later one hidden`);
     return null;
   }
+  // A row is a select unless it says `toggle`: a checkbox with two values, off (`default`)
+  // and on (`on`). The pair is written back as choices, so unsaved-change tracking, the save
+  // itself and Play's environment all read a toggle row like any other.
+  const type = text(source.type) === 'toggle' ? 'toggle' : 'select';
   const row = {
     key,
     label,
+    type,
+    tooltip: text(source.tooltip) || '',
     note: text(source.note) || '',
     default: text(source.default) == null ? '' : text(source.default),
     when: source.when == null ? null : readWhen(source.when, key, notes),
@@ -125,14 +131,24 @@ function readRow(raw, notes, seenKeys) {
     if (variant) row.variants.push(variant);
   }
 
-  for (const item of list(source.choices) || []) {
-    const choiceNode = node(item);
-    if (!choiceNode || !Object.prototype.hasOwnProperty.call(choiceNode, 'value')) continue;
-    const value = text(choiceNode.value);
-    row.choices.push({
-      value: value == null ? '' : value,
-      text: text(choiceNode.text) == null ? (value == null ? '' : value) : text(choiceNode.text),
-    });
+  if (row.type === 'toggle') {
+    const on = text(source.on);
+    if (on == null || on === row.default) {
+      notes.push(`toggle row ${key} has no distinct on value - row hidden`);
+      return null;
+    }
+    row.choices.push({ value: row.default, text: 'Off' });
+    row.choices.push({ value: on, text: 'On' });
+  } else {
+    for (const item of list(source.choices) || []) {
+      const choiceNode = node(item);
+      if (!choiceNode || !Object.prototype.hasOwnProperty.call(choiceNode, 'value')) continue;
+      const value = text(choiceNode.value);
+      row.choices.push({
+        value: value == null ? '' : value,
+        text: text(choiceNode.text) == null ? (value == null ? '' : value) : text(choiceNode.text),
+      });
+    }
   }
   if (row.choices.length === 0) {
     notes.push(`row ${key} has no choices - row hidden`);

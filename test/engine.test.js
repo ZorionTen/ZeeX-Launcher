@@ -104,6 +104,29 @@ test('the diagnostics that exist are passed, and an empty log filter is unset', 
   assert.equal(env.LARP_NAME_OBJECTS, '1');
 });
 
+test('the Diagnostics checkbox: the default is off, and only 1 reaches the engine', () => {
+  // The row's shipped default ('' from layout.json) leaves the variable out entirely: the
+  // engine's own read of an absent LARP_SHOWS is off, so an unticked box costs nothing.
+  const rows = require('../electron/layout').loadLayout(
+    path.join(__dirname, '..', 'src', 'layout.json'),
+  );
+  const shows = require('../electron/layout').allRows(rows.pages)
+    .find((row) => row.key === 'LARP_SHOWS');
+  assert.equal(shows.default, '');
+  const off = engine.engineEnv({ LARP_SHOWS: shows.default }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_SHOWS'), false);
+
+  const on = engine.engineEnv({ LARP_SHOWS: '1' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(on.LARP_SHOWS, '1');
+
+  // An inherited value does not survive when the box is off.
+  const inherited = engine.engineEnv({ LARP_SHOWS: '' }, {
+    gameDir: GAME_DIR,
+    env: { ...BASE_ENV, LARP_SHOWS: '1' },
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(inherited, 'LARP_SHOWS'), false);
+});
+
 test('the console profile defaults to Series X and never comes from a stray value', () => {
   assert.equal(engine.consoleProfile({ console: 'series-s' }), 'series-s');
   assert.equal(engine.consoleProfile({ console: 'series-x' }), 'series-x');

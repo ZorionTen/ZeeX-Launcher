@@ -47,7 +47,29 @@ test('Advanced is diagnostics only', () => {
     'LARP_D3D12_DEBUG',
     'LARP_CARD_TIMES',
     'LARP_NAME_OBJECTS',
+    'LARP_SHOWS',
   ]);
+});
+
+test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says what it does', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_SHOWS');
+  assert.equal(row.type, 'toggle');
+  assert.equal(row.label, 'Diagnostics');
+  assert.equal(row.default, '');
+  assert.deepEqual(row.choices.map((choice) => choice.value), ['', '1']);
+  assert.match(row.tooltip, /streamed-texture/);
+  assert.match(row.tooltip, /Slower; for support/);
+});
+
+test('a toggle row needs a distinct on value, or it is dropped and named', () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{ title: 'X', sections: [{ title: 'S', rows: [
+      { key: 'LARP_X', type: 'toggle', label: 'x', default: '', on: '' },
+    ] }] }],
+  }));
+  assert.deepEqual(parsed.pages[0].sections[0].rows, []);
+  assert.match(parsed.notes.join(' '), /no distinct on value/);
 });
 
 test('every row has a default among its choices, and the engine-accepted spellings survive', () => {

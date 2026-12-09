@@ -221,6 +221,14 @@
                 { "value": "0", "text": "Off" },
                 { "value": "1", "text": "On" }
               ]
+            },
+            {
+              "key": "LARP_SHOWS",
+              "type": "toggle",
+              "label": "Diagnostics",
+              "tooltip": "Makes the engine log its descriptor and streamed-texture checks to the play log. Slower; for support.",
+              "default": "",
+              "on": "1"
             }
           ]
         }

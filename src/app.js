@@ -449,13 +449,27 @@ function applyChange(row, value) {
   return rerender;
 }
 
+// A row is a select unless layout.json calls it a toggle: then it is the same switch the
+// Launcher page uses, and its two values are the row's choices (off first, then on).
 function normalRow(row) {
   const element = document.createElement('div');
   element.className = 'row';
+  if (row.tooltip) element.title = row.tooltip;
   element.appendChild(rowText(row));
   const control = document.createElement('div');
   control.className = 'row-control';
-  control.appendChild(buildSelect(row));
+  if (row.type === 'toggle') {
+    const off = row.default;
+    const on = row.choices.find((choice) => choice.value !== off);
+    const onValue = on ? on.value : '1';
+    control.appendChild(switchControl(
+      values[row.key] !== off,
+      (input) => applyChange(row, input.checked ? onValue : off),
+      row.label,
+    ).wrapper);
+  } else {
+    control.appendChild(buildSelect(row));
+  }
   element.appendChild(control);
   return element;
 }
