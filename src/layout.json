@@ -226,7 +226,7 @@
               "key": "LARP_SHOWS",
               "type": "toggle",
               "label": "Diagnostics",
-              "tooltip": "Makes the engine log its descriptor and streamed-texture checks to the play log. Slower; for support.",
+              "tooltip": "Makes the engine log its descriptor and streamed-texture checks to the play log, and sets the engine's log filter to debug for those checks. Slower; for support.",
               "default": "",
               "on": "1"
             }

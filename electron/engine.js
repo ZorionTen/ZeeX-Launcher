@@ -19,6 +19,10 @@ const ATLAS_FILE = path.join('victory', 'input_icons_kbm.gfx');
 // NVIDIA's models: the folder the SDK download put them in.
 const DLSS_FOLDER = path.join('victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64');
 
+// The Diagnostics checkbox's log filter: the three modules whose per-frame counts are logged at
+// debug (crates/larp-gpu/src/descriptor/host.rs, finals.rs, mips.rs), everything else at info.
+const DIAGNOSTIC_LOG = 'larp_gpu::descriptor=debug,larp_gpu::finals=debug,larp_gpu::mips=debug,info';
+
 // %LOCALAPPDATA% and the rest of the %NAME% forms Windows expands in a value. The launcher builds
 // the paths itself, so a missing variable is left as it was rather than becoming an empty path.
 function expandEnv(value, env = process.env) {
@@ -65,6 +69,11 @@ function engineEnv(values, { gameDir, env = process.env } = {}) {
     const text = envValue(key, String(value), gameDir, env);
     if (text != null) child[key] = expandEnv(text, env);
   }
+  // The Diagnostics box also turns the counts on: without the filter the checks log their errors
+  // but not the numbers. A LARP_LOG the player set by hand — a row, or the launcher's own
+  // environment — is theirs, so only add this when neither holds one.
+  const shows = values && String(values.LARP_SHOWS) === '1';
+  if (shows && !child.LARP_LOG && !env.LARP_LOG) child.LARP_LOG = DIAGNOSTIC_LOG;
   return child;
 }
 
@@ -76,6 +85,7 @@ function consoleProfile(values) {
 module.exports = {
   ATLAS_FILE,
   ATLAS_STREAM,
+  DIAGNOSTIC_LOG,
   DLSS_FOLDER,
   consoleProfile,
   engineEnv,

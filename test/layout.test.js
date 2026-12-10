@@ -60,6 +60,7 @@ test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says
   assert.deepEqual(row.choices.map((choice) => choice.value), ['', '1']);
   assert.match(row.tooltip, /streamed-texture/);
   assert.match(row.tooltip, /Slower; for support/);
+  assert.match(row.tooltip, /log filter/);
 });
 
 test('a toggle row needs a distinct on value, or it is dropped and named', () => {

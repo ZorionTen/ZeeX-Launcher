@@ -127,6 +127,32 @@ test('the Diagnostics checkbox: the default is off, and only 1 reaches the engin
   assert.equal(Object.prototype.hasOwnProperty.call(inherited, 'LARP_SHOWS'), false);
 });
 
+test('the Diagnostics checkbox also sets the engine log filter, and off leaves it out', () => {
+  const filter = 'larp_gpu::descriptor=debug,larp_gpu::finals=debug,larp_gpu::mips=debug,info';
+
+  const on = engine.engineEnv({ LARP_SHOWS: '1' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(on.LARP_LOG, filter);
+
+  const off = engine.engineEnv({ LARP_SHOWS: '' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_LOG'), false);
+  const absent = engine.engineEnv({}, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(absent, 'LARP_LOG'), false);
+
+  // A filter the player chose in the row, or set in the environment by hand, is not overridden.
+  const chosen = engine.engineEnv({ LARP_SHOWS: '1', LARP_LOG: 'warn' }, {
+    gameDir: GAME_DIR,
+    env: BASE_ENV,
+  });
+  assert.equal(chosen.LARP_LOG, 'warn');
+  const handSet = engine.engineEnv({ LARP_SHOWS: '1' }, {
+    gameDir: GAME_DIR,
+    env: { ...BASE_ENV, LARP_LOG: 'trace' },
+  });
+  // The panel owns the child's environment, so a hand-set LARP_LOG is neither kept nor replaced
+  // by the filter.
+  assert.equal(Object.prototype.hasOwnProperty.call(handSet, 'LARP_LOG'), false);
+});
+
 test('the console profile defaults to Series X and never comes from a stray value', () => {
   assert.equal(engine.consoleProfile({ console: 'series-s' }), 'series-s');
   assert.equal(engine.consoleProfile({ console: 'series-x' }), 'series-x');
