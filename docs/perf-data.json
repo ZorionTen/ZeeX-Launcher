@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-09T09:17:37Z",
+  "updated": "2026-12-13T12:42:21Z",
   "rig": "RTX 3060 12 GB · Ryzen 7 9700X · 32 GB @ 5200",
   "method": "Fixed route (Home → across the ocean and back), 2 laps, gameplay ticks only, medians from the 5 s frame lines.",
   "sceneNote": "Scene 360p → 720p on 2026-12-06; rows are not comparable across it.",
@@ -193,6 +193,27 @@
       "copyback_ms": 0.1,
       "gpu_ms": 0.2,
       "note": "v1.3.0; first start retranslated everything: 29 min to the world"
+    },
+    {
+      "date": "2026-12-13",
+      "build": "larp main 49df53a",
+      "label": "upstream 1213",
+      "config": "S/1080p/quality/30/fg0",
+      "scene": "720p",
+      "fps": 21.1,
+      "max_fps": 27.1,
+      "low1_fps": 18.1,
+      "low01_fps": null,
+      "median_ms": 47.5,
+      "p90_ms": 52.2,
+      "p99_ms": 55.1,
+      "draws": 7451,
+      "prep_ms": 5.9,
+      "copies_ms": 0.1,
+      "copies_mb": 0.3,
+      "copyback_ms": 0.1,
+      "gpu_ms": 0.0,
+      "note": "4-day upstream sync: BCPack AVX2 decode, dstorage lengths, prompt live switching"
     }
   ],
   "changes": [
