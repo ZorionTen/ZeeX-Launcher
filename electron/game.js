@@ -227,10 +227,28 @@ function logHeader(spec, gameDir, at = new Date()) {
   return `# ${at.toISOString()} ${spec.kind} ${spec.file} (${build}) in ${gameDir}\n`;
 }
 
-// The log, truncated per launch, with the launcher's line in it. The caller closes the descriptor
-// once the child has its own copy.
+// The log this launch truncates is moved aside first, as `launcher-play-previous.log`: a launch
+// used to erase the run before it, and a multi-hour session is exactly the record worth keeping
+// (the same one rename `ZZZ - play.cmd` does). A log that cannot be moved never stops a launch.
+function previousLogFile(file) {
+  return path.join(path.dirname(file), 'launcher-play-previous.log');
+}
+
+function keepPreviousLog(file) {
+  try {
+    if (!fs.existsSync(file)) return false;
+    fs.renameSync(file, previousLogFile(file));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// The log, truncated per launch, with the launcher's line in it; the run before it is kept as the
+// previous log first. The caller closes the descriptor once the child has its own copy.
 function openLaunchLog(spec, gameDir) {
   fs.mkdirSync(path.dirname(spec.logFile), { recursive: true });
+  keepPreviousLog(spec.logFile);
   const fd = fs.openSync(spec.logFile, 'w');
   try {
     fs.writeSync(fd, logHeader(spec, gameDir));
@@ -298,6 +316,7 @@ function launchGame({ gameDir, engine = {}, customCommand }) {
 module.exports = {
   engineEnv,
   gameProcesses,
+  keepPreviousLog,
   killProcesses,
   launchGame,
   launchSpec,
@@ -305,6 +324,7 @@ module.exports = {
   looksLikeProgram,
   openLaunchLog,
   prepareLaunch,
+  previousLogFile,
   swapIn,
   waitForNoGame,
 };

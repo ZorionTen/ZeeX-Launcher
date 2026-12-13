@@ -4,8 +4,8 @@
       "title": "General",
       "subtitle": "The picture the game is drawn at, and how it moves.",
       "subtitles": {
-        "series-s": "The 1080p picture and how it moves.",
-        "series-x": "The 1440p picture and how it moves."
+        "series-s": "The lighter render profile, matched to a 1080p output.",
+        "series-x": "The stock render profile, matched to a 1440p output."
       },
       "console": {
         "type": "console",
@@ -16,12 +16,12 @@
           {
             "value": "series-s",
             "label": "Series S",
-            "detail": "1080p picture, faster detail and effects"
+            "detail": "Lighter scene: lower render size, lighter density and effects. The matched partner for a 1080p output."
           },
           {
             "value": "series-x",
             "label": "Series X",
-            "detail": "1440p picture, the stock level of detail"
+            "detail": "Stock level of detail: higher render size, heavier effects, and ~10 GB of title memory. Pairs with 1440p; on a 12 GB card it leaves little headroom."
           }
         ]
       },
@@ -33,14 +33,29 @@
             {
               "key": "LARP_RESOLUTION",
               "label": "Output resolution",
-              "note": "The output size: the game's window, its back buffers and every target sized from it. 4K and the ultrawide sizes need a card with the memory for them.",
+              "note": "The size the game is shown at: window, back buffers and every target sized from it. The console mode decides what the title renders; the upscaler sits between the two. 4K and the ultrawide sizes need a card with the video memory for them.",
               "default": "1920x1080",
               "choices": [
                 { "value": "1920x1080", "text": "1080p" },
                 { "value": "2560x1440", "text": "1440p" },
-                { "value": "3840x2160", "text": "4K" },
-                { "value": "3440x1440", "text": "3440×1440 (ultrawide)" },
-                { "value": "5120x1440", "text": "5120×1440 (super ultrawide)" },
+                {
+                  "value": "3840x2160",
+                  "text": "4K",
+                  "experimental": true,
+                  "experimentalWhy": "4K is four times 1080p's pixels: the title's own memory plus every target sized from it is what runs a 12 GB card out."
+                },
+                {
+                  "value": "3440x1440",
+                  "text": "3440×1440 (ultrawide)",
+                  "experimental": true,
+                  "experimentalWhy": "An ultrawide is a third more pixels than 1440p at the same time as the Series X scene; watch the card's memory."
+                },
+                {
+                  "value": "5120x1440",
+                  "text": "5120×1440 (super ultrawide)",
+                  "experimental": true,
+                  "experimentalWhy": "Super ultrawide is two 1440p panels wide, and needs more video memory than a typical card has left."
+                },
                 { "value": "1664x936", "text": "936p" },
                 { "value": "1280x720", "text": "720p" }
               ]
@@ -63,7 +78,12 @@
               "choices": [
                 { "value": "off", "text": "off (the title's own)" },
                 { "value": "dlss", "text": "DLSS" },
-                { "value": "fsr", "text": "FSR" }
+                {
+                  "value": "fsr",
+                  "text": "FSR",
+                  "experimental": true,
+                  "experimentalWhy": "FSR needs AMD's upscaling runtime beside the game; on a card without it the title keeps drawing un-upscaled."
+                }
               ]
             },
             {
@@ -101,9 +121,19 @@
               "default": "mvfg",
               "choices": [
                 { "value": "dlss", "text": "DLSS (RTX 40 or newer)" },
-                { "value": "fsr", "text": "FSR (its runtime)" },
+                {
+                  "value": "fsr",
+                  "text": "FSR (its runtime)",
+                  "experimental": true,
+                  "experimentalWhy": "AMD's frame-generation runtime has to be installed; without it no pictures are generated and the rate is the title's own."
+                },
                 { "value": "mvfg", "text": "MVFG (the layer's own)" },
-                { "value": "ditto", "text": "DittoSR (its ini)" }
+                {
+                  "value": "ditto",
+                  "text": "DittoSR (its ini)",
+                  "experimental": true,
+                  "experimentalWhy": "DittoSR needs its dittosr.ini and dittosr runtime installed; a machine without them generates nothing."
+                }
               ]
             },
             {

@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { mock } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -61,6 +62,66 @@ test('the engine output is captured to %LOCALAPPDATA%\\larp\\logs\\launcher-play
   assert.match(written, /ZX\.exe/);
   assert.match(written, /C:\\Games\\GTA6/);
   assert.equal(written.includes('a previous run'), false);
+});
+
+test('the log is moved to launcher-play-previous.log before it is truncated', () => {
+  const file = path.join('C:\\L', 'larp', 'logs', 'launcher-play.log');
+  const previous = path.join('C:\\L', 'larp', 'logs', 'launcher-play-previous.log');
+  assert.equal(game.previousLogFile(file), previous);
+  const order = [];
+  // A stubbed fs: the rename has to happen, before the truncating open, and nothing else may.
+  const mocks = [
+    mock.method(fs, 'mkdirSync', (target) => order.push(['mkdir', target])),
+    mock.method(fs, 'existsSync', (target) => {
+      order.push(['exists', target]);
+      return target === file;
+    }),
+    mock.method(fs, 'renameSync', (from, to) => order.push(['rename', from, to])),
+    mock.method(fs, 'openSync', (target, flags) => {
+      order.push(['open', target, flags]);
+      return 7;
+    }),
+    mock.method(fs, 'writeSync', () => order.push(['write'])),
+  ];
+  try {
+    const fd = game.openLaunchLog({ file: ENGINE, logFile: file }, GAME_DIR);
+    assert.equal(fd, 7);
+  } finally {
+    for (const stubbed of mocks) stubbed.mock.restore();
+  }
+  assert.deepEqual(order.map((call) => call[0]), ['mkdir', 'exists', 'rename', 'open', 'write']);
+  const rename = order.find((call) => call[0] === 'rename');
+  assert.deepEqual(rename, ['rename', file, previous]);
+  const open = order.find((call) => call[0] === 'open');
+  assert.equal(open[1], file);
+  assert.equal(open[2], 'w');
+});
+
+test('a launch with no earlier log renames nothing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-log-first-'));
+  const file = path.join(dir, 'logs', 'launcher-play.log');
+  const fd = game.openLaunchLog({ ...game.launchSpec({ gameDir: GAME_DIR }), file: ENGINE, logFile: file },
+    GAME_DIR);
+  fs.closeSync(fd);
+  assert.equal(fs.existsSync(game.previousLogFile(file)), false);
+});
+
+test('the previous run is kept: the next launch does not erase the log before it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zeex-log-keep-'));
+  const file = path.join(dir, 'launcher-play.log');
+  const previous = game.previousLogFile(file);
+  const spec = { ...game.launchSpec({ gameDir: GAME_DIR }), file: ENGINE, logFile: file };
+
+  fs.writeFileSync(file, 'the run before\n');
+  fs.closeSync(game.openLaunchLog(spec, GAME_DIR));
+  assert.equal(fs.readFileSync(previous, 'utf8'), 'the run before\n');
+  assert.equal(fs.readFileSync(file, 'utf8').includes('the run before'), false);
+
+  // Only one log is kept: the second launch moves the first one over the older one.
+  fs.closeSync(game.openLaunchLog(spec, GAME_DIR));
+  assert.match(fs.readFileSync(previous, 'utf8'), /^# /);
+  assert.match(fs.readFileSync(previous, 'utf8'), /ZX\.exe/);
+  assert.match(fs.readFileSync(file, 'utf8'), /^# /);
 });
 
 test('the child environment is the panel: each row reaches its LARP_ variable', () => {

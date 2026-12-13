@@ -64,8 +64,4 @@ release. Deploy the portable beside the game for the local machine.
 Things already in the tree that only take effect once a build ships, or that are waiting for a
 build to ride along with. Clear a line when its build is released.
 
-- **Keep the previous play log.** The Play log is truncated at every launch, so a long session is
-  erased by the next start — twice now that has cost us the only record of a multi-hour run.
-  Before truncating, move the existing `launcher-play.log` to `launcher-play-previous.log`
-  (one rename; `ZZZ - play.cmd` already does exactly this). Not a release on its own — take it
-  with the next launcher change.
+Nothing is waiting: the previous-log rename was the last item, and it shipped in 1.0.17.

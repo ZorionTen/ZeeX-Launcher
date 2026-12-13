@@ -144,10 +144,19 @@ function readRow(raw, notes, seenKeys) {
       const choiceNode = node(item);
       if (!choiceNode || !Object.prototype.hasOwnProperty.call(choiceNode, 'value')) continue;
       const value = text(choiceNode.value);
-      row.choices.push({
+      const choice = {
         value: value == null ? '' : value,
         text: text(choiceNode.text) == null ? (value == null ? '' : value) : text(choiceNode.text),
-      });
+      };
+      // A choice that may break on a typical card carries `experimental: true`, and optionally
+      // why. Both are copied only when asked for, so an unmarked choice stays the object it was
+      // and an unmarked row is drawn exactly as before.
+      if (choiceNode.experimental === true) {
+        choice.experimental = true;
+        const why = text(choiceNode.experimentalWhy);
+        if (why) choice.experimentalWhy = why;
+      }
+      row.choices.push(choice);
     }
   }
   if (row.choices.length === 0) {

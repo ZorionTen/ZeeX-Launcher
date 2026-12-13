@@ -7,6 +7,7 @@ import { hasUnsavedChanges } from './dirty.mjs';
 import { navMeta } from './nav-meta.mjs';
 import { engineUpdateRow } from './engine-update.mjs';
 import { detailsKey, engineDetails, launcherDetails } from './details-card.mjs';
+import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
 
 const api = window.zeex;
 
@@ -318,6 +319,7 @@ function showPage(index) {
 function renderPage() {
   const page = state.pages[pageIndex];
   if (!page) return;
+  closePicker();
   const top = el.content.scrollTop;
   el.subtitle.textContent = pageSubtitle(page);
   el.content.textContent = '';
@@ -405,6 +407,10 @@ function rowText(row) {
 }
 
 function buildSelect(row) {
+  // A choice that may break on a typical card carries a badge, and a native <select> can only
+  // hold text in its options, so those rows get the launcher's own list. Every other row keeps
+  // the native control and is drawn exactly as it was.
+  if (hasExperimentalChoice(row)) return buildPicker(row);
   const wrap = document.createElement('div');
   wrap.className = 'select-wrap';
   const select = document.createElement('select');
@@ -427,6 +433,139 @@ function buildSelect(row) {
   select.value = current;
   select.addEventListener('change', () => applyChange(row, select.value));
   wrap.appendChild(select);
+  return wrap;
+}
+
+// The badge on a choice: a small amber pill, and the reason as its tooltip.
+function choiceBadge(choice) {
+  const badge = experimentalBadge(choice);
+  if (!badge) return null;
+  const pill = document.createElement('span');
+  pill.className = 'badge';
+  pill.textContent = badge.text;
+  pill.title = badge.title;
+  return pill;
+}
+
+// At most one list is open, so a second picker, a click elsewhere or a re-render always closes the
+// last one instead of leaving it behind.
+let openPicker = null;
+
+function closePicker() {
+  if (openPicker) openPicker();
+}
+
+// The same closed box as a select, with the launcher's own list under it: each choice is its text
+// and, when marked, the badge. Choosing is still applyChange, so saving and the row's environment
+// are the row's, not the control's.
+function buildPicker(row) {
+  const current = values[row.key];
+  const choices = row.choices.slice();
+  if (!choices.some((choice) => choice.value === current)) {
+    choices.push({ value: current, text: shownLabel(row, current) });
+  }
+  const chosen = choices.find((choice) => choice.value === current) || null;
+  const wrap = document.createElement('div');
+  wrap.className = 'select-wrap picker';
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'select picker-button';
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-label', row.label);
+  const value = document.createElement('span');
+  value.className = 'picker-value';
+  value.textContent = chosen ? chosen.text : String(current || '(empty)');
+  button.appendChild(value);
+  const chosenBadge = chosen ? choiceBadge(chosen) : null;
+  if (chosenBadge) button.appendChild(chosenBadge);
+
+  const list = document.createElement('div');
+  list.className = 'picker-list';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', row.label);
+  list.hidden = true;
+  const options = [];
+  for (const choice of choices) {
+    const isChosen = choice.value === current;
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = isChosen ? 'picker-option selected' : 'picker-option';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', isChosen ? 'true' : 'false');
+    option.tabIndex = -1;
+    const text = document.createElement('span');
+    text.className = 'picker-option-text';
+    text.textContent = choice.text;
+    option.appendChild(text);
+    const pill = choiceBadge(choice);
+    if (pill) option.appendChild(pill);
+    option.addEventListener('click', () => {
+      hide();
+      if (isChosen) return;
+      if (!applyChange(row, choice.value)) renderPage();
+    });
+    list.appendChild(option);
+    options.push(option);
+  }
+
+  function hide(focusBack) {
+    if (list.hidden) return;
+    list.hidden = true;
+    wrap.classList.remove('open', 'up');
+    button.setAttribute('aria-expanded', 'false');
+    if (openPicker === hide) openPicker = null;
+    if (focusBack) button.focus();
+  }
+
+  function show() {
+    closePicker();
+    list.hidden = false;
+    wrap.classList.add('open');
+    button.setAttribute('aria-expanded', 'true');
+    // The list hangs under the control, or over it when the page has more room above.
+    const control = button.getBoundingClientRect();
+    const view = el.content.getBoundingClientRect();
+    const below = view.bottom - control.bottom;
+    const above = control.top - view.top;
+    wrap.classList.toggle('up', list.offsetHeight + 8 > below && above > below);
+    openPicker = hide;
+    const start = options.find((option) => option.getAttribute('aria-selected') === 'true') ||
+      options[0];
+    if (start) start.focus();
+  }
+
+  button.addEventListener('click', () => {
+    if (list.hidden) show();
+    else hide();
+  });
+  button.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    show();
+  });
+  list.addEventListener('keydown', (event) => {
+    const at = options.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      hide(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      hide(false);
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    if (options.length === 0) return;
+    const from = at < 0 ? 0 : at;
+    const step = event.key === 'ArrowDown' ? 1 : options.length - 1;
+    options[(from + step) % options.length].focus();
+  });
+
+  wrap.appendChild(button);
+  wrap.appendChild(list);
   return wrap;
 }
 
@@ -970,7 +1109,22 @@ function wire() {
   el.modalDiscard.addEventListener('click', () => decideClose('discard'));
   el.modalSave.addEventListener('click', () => decideClose('save'));
 
+  // A press anywhere else closes an open list first, so the pressed control still gets its click.
+  document.addEventListener('pointerdown', (event) => {
+    if (!openPicker) return;
+    if (event.target instanceof Element && event.target.closest('.picker.open')) return;
+    closePicker();
+  }, true);
+  // Switching away from the window closes it too: a list left hanging over the panel is not
+  // something the player comes back to.
+  window.addEventListener('blur', () => closePicker());
+
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && openPicker) {
+      event.preventDefault();
+      closePicker();
+      return;
+    }
     if (event.key === 'Escape' && !el.modal.hidden) {
       event.preventDefault();
       decideClose('cancel');

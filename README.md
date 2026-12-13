@@ -34,7 +34,7 @@ folders are its own and are never moved or written by the launcher:
 | `%LOCALAPPDATA%\darner\gh-token.txt` | launcher | Optional GitHub token for the engine release check. |
 | `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`) and the prompt atlas (`input_icons_kbm.gfx`). |
 | `%LOCALAPPDATA%\larp\` | engine | Its own data, saves, settings and logs. |
-| `%LOCALAPPDATA%\larp\logs\launcher-play.log` | launcher | The engine's stdout and stderr from the last Play, truncated at each launch, with the launcher's own first line (time, command, build, game folder). |
+| `%LOCALAPPDATA%\larp\logs\launcher-play.log` | launcher | The engine's stdout and stderr from the last Play, truncated at each launch, with the launcher's own first line (time, command, build, game folder). The log it replaces is kept as `launcher-play-previous.log`. |
 | `<game>\zx\` | engine | `ZX.exe` and the staged updates. |
 
 The game folder is read from `launcher.json`, then `game-dir.txt`, then the folder the earlier
@@ -115,7 +115,10 @@ the `zx\ZX.exe` line, with the same environment.
 
 The engine's stdout and stderr are captured to
 `%LOCALAPPDATA%\larp\logs\launcher-play.log`, truncated at each launch (the folder is made if it
-is missing). The launcher opens the file, writes its own first line (time, command, build, game
+is missing). Before it is truncated, the log already there is renamed to
+`launcher-play-previous.log`, so the session before a launch is never erased by it — one previous
+run is kept, and the rename is one `fs.renameSync` that a failed launch does not depend on. The
+launcher opens the file, writes its own first line (time, command, build, game
 folder) and hands the same descriptor to the child as both streams: no pipe to drain, nothing
 added to the launch, and the detached start is unchanged. A log that cannot be written never
 stops a launch.
@@ -150,7 +153,7 @@ The player's page is General:
 
 | Row | Variable | What it sets |
 | --- | --- | --- |
-| Console mode | `--console` | Series S (1080p) or Series X (1440p). |
+| Console mode | `--console` | The render profile the title picks: Series S (lighter scene, lower render size and effects; the matched partner for a 1080p output) or Series X (stock level of detail, heavier effects, ~10 GB of title memory; pairs with 1440p and leaves little headroom on a 12 GB card). |
 | Output resolution | `LARP_RESOLUTION` | 1080p, 1440p, 4K, the ultrawide sizes, 936p or 720p. |
 | Display | `LARP_DISPLAY_MODE` | Fullscreen (borderless) or windowed. `fullscreen`/`exclusive` resolve to the same borderless mode and are not offered separately. |
 | Upscaler | `LARP_UPSCALER` | The title's own (off), DLSS or FSR. |
@@ -160,6 +163,11 @@ The player's page is General:
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
 | Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
 | Button prompts | `LARP_REPLACE_STREAMS` | The enhanced keyboard-and-gamepad atlas, or the game's own icons. |
+
+A choice that may break on a typical card carries a small amber **EXPERIMENTAL** badge, and the
+badge's tooltip says why: 4K and the two ultrawides (video memory), FSR as the upscaler and FSR
+or DittoSR as the frame generator (a runtime that may not be installed). The badge only ever
+labels a choice: nothing is blocked, and a row with no marked choice keeps the plain dropdown.
 
 Developer mode adds Advanced, with the diagnostics that have a reader in this tree:
 

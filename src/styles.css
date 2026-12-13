@@ -702,6 +702,102 @@ body.maximized .frame {
   box-shadow: 0 0 0 2px rgba(34, 184, 255, 0.28);
 }
 
+/* ------------------------------------------------------------------ experimental badge */
+/* The picker's own control: the same box as a select, with the badge beside the chosen text. */
+.picker-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.picker-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A choice that may break on a typical card. The same amber as the unsaved-changes pill, one
+   size down: it says what it is without becoming a warning the player reads first. */
+.badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 201, 138, 0.32);
+  border-radius: 4px;
+  color: var(--warm);
+  font-size: 7.5pt;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.picker-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: 340px;
+  max-height: 268px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55);
+}
+
+/* Room is short below the control: the list hangs above it instead. */
+.picker.up .picker-list {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.picker-list[hidden] {
+  display: none;
+}
+
+.picker-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #dcebf7;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.picker-option:hover,
+.picker-option:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+
+.picker-option.selected {
+  background: var(--active);
+  color: #ffffff;
+}
+
 /* ------------------------------------------------------------------ toggle */
 .switch {
   position: relative;

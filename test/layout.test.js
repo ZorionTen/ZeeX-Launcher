@@ -116,6 +116,53 @@ test('the display row defaults to borderless and offers only the two distinct mo
   assert.deepEqual(display.choices.map((choice) => choice.value), ['borderless', 'windowed']);
 });
 
+test('the console mode describes the render profile the title picks, not an output size', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const general = parsed.pages[0];
+  const [s, x] = general.console.options;
+  assert.equal(s.label, 'Series S');
+  assert.equal(s.detail,
+    'Lighter scene: lower render size, lighter density and effects. ' +
+    'The matched partner for a 1080p output.');
+  assert.equal(x.label, 'Series X');
+  assert.equal(x.detail,
+    'Stock level of detail: higher render size, heavier effects, and ~10 GB of title memory. ' +
+    'Pairs with 1440p; on a 12 GB card it leaves little headroom.');
+  // The old wording read as an output size, which made the Output resolution row look redundant.
+  for (const option of general.console.options) assert.doesNotMatch(option.detail, /picture/);
+  // One line each, saying the same thing, without repeating "1080p picture".
+  assert.equal(general.subtitles['series-s'], 'The lighter render profile, matched to a 1080p output.');
+  assert.equal(general.subtitles['series-x'], 'The stock render profile, matched to a 1440p output.');
+  for (const line of Object.values(general.subtitles)) assert.doesNotMatch(line, /picture/);
+});
+
+test('the output resolution note says what it is and where the console mode and upscaler sit', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const resolution = layout.allRows(parsed.pages).find((row) => row.key === 'LARP_RESOLUTION');
+  assert.equal(resolution.label, 'Output resolution');
+  assert.match(resolution.note, /^The size the game is shown at: window, back buffers and every/);
+  assert.match(resolution.note, /The console mode decides what the title renders/);
+  assert.match(resolution.note, /upscaler sits between the two/);
+  // The hint about 4K and the ultrawides stays.
+  assert.match(resolution.note, /4K and the ultrawide sizes need a card with the video memory/);
+});
+
+test('4K, the ultrawides, FSR and DittoSR are the only marked choices', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const rows = layout.allRows(parsed.pages);
+  const marked = (key) => rows.find((row) => row.key === key)
+    .choices.filter((choice) => choice.experimental === true)
+    .map((choice) => choice.value);
+  assert.deepEqual(marked('LARP_RESOLUTION'), ['3840x2160', '3440x1440', '5120x1440']);
+  assert.deepEqual(marked('LARP_UPSCALER'), ['fsr']);
+  assert.deepEqual(marked('LARP_FRAME_GENERATOR'), ['fsr', 'ditto']);
+  for (const row of rows) {
+    if (['LARP_RESOLUTION', 'LARP_UPSCALER', 'LARP_FRAME_GENERATOR'].includes(row.key)) continue;
+    assert.deepEqual(row.choices.filter((choice) => choice.experimental === true), [],
+      `${row.key} carries no marked choice`);
+  }
+});
+
 test('a key that is not a launcher key drops the row and says so', () => {
   const parsed = layout.parseLayout(JSON.stringify({
     pages: [{
