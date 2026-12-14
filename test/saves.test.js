@@ -22,6 +22,8 @@ const BASE = process.platform === 'win32'
 const MANUAL = 'SARC0007~abcdef0123456789';
 const OTHER = 'SARC0008~0123456789abcdef';
 const AUTOSAVE = 'SARC0015~0011223344556677';
+const PLAYER = 'Player~1111222233334444';
+const SETTINGS = 'SettingsProfileSettings~5555666677778888';
 
 // Every sandbox this file made, removed when the last test is done.
 const made = [];
@@ -98,6 +100,63 @@ test('saves:list reads a container: ASAV title, kind, newest version, bytes and 
   const manual = listed.containers.find((item) => item.name === MANUAL);
   assert.equal(manual.kind, 'manual');
   assert.equal(manual.title, 'A Life');
+});
+
+test('Active saves lists only manual and autosave containers, not Player or Settings', async () => {
+  const { activeSaveContainers } = await import('../src/save-list.mjs');
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  container(box, PLAYER, 1, { title: 'Player' });
+  container(box, SETTINGS, 1, { title: 'Settings' });
+
+  const listed = saves.liveSaves({ saves: box.saves, running: () => false });
+  assert.equal(listed.ok, true, listed.message);
+  assert.equal(listed.containers.length, 4, 'liveSaves still knows every container in the tree');
+  const kinds = Object.fromEntries(listed.containers.map((item) => [item.name, item.kind]));
+  assert.equal(kinds[PLAYER], 'player');
+  assert.equal(kinds[SETTINGS], 'settings');
+
+  const active = activeSaveContainers(listed.containers);
+  assert.equal(active.length, 2, 'exactly two Active saves rows');
+  assert.deepEqual(active.map((item) => item.name).sort(), [MANUAL, AUTOSAVE].sort());
+});
+
+test('snapshots holding Player and Settings containers still verify and restore', () => {
+  const box = sandbox();
+  const player = container(box, PLAYER, 1, { title: 'Player' });
+  container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  container(box, SETTINGS, 1, { title: 'Settings' });
+  const original = tree(box.saves);
+
+  // The whole-tree snapshot the shell tool wrote, with all four kinds of container in it.
+  const treeName = '20261214T1443Z';
+  const treeDir = path.join(box.store, treeName);
+  fs.cpSync(box.saves, treeDir, { recursive: true });
+  saves.writeManifest(treeDir, { source: box.saves, created: treeName });
+  assert.equal(saves.verifySnapshot(treeDir, { hashes: true }).ok, true);
+  const listed = saves.backups({ store: box.store });
+  assert.equal(listed.snapshots.find((item) => item.name === treeName).valid, true);
+
+  fs.writeFileSync(path.join(player.versionDir, '1'), 'changed');
+  const restoredTree = saves.restore({ saves: box.saves, store: box.store, name: treeName, scope: 'tree' });
+  assert.equal(restoredTree.ok, true, restoredTree.message);
+  assert.deepEqual(tree(box.saves), original, 'Player and Settings came back with the whole tree');
+
+  // A per-container snapshot made earlier for Player verifies and restores in place too.
+  const backed = saves.backup({ saves: box.saves, store: box.store, dir: player.dir });
+  assert.equal(backed.ok, true, backed.message);
+  assert.equal(saves.verifySnapshot(path.join(box.store, backed.name), { hashes: true }).ok, true);
+  fs.writeFileSync(path.join(player.versionDir, '1'), 'changed again');
+  const restoredOne = saves.restore({
+    saves: box.saves,
+    store: box.store,
+    name: backed.name,
+    scope: `container=${PLAYER}`,
+  });
+  assert.equal(restoredOne.ok, true, restoredOne.message);
+  assert.deepEqual(tree(box.saves), original);
 });
 
 test('a container whose 0 is not ASAV has no title, not a guess', () => {

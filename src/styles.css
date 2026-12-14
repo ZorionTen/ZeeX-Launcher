@@ -200,11 +200,23 @@ body.maximized .frame {
   flex: 1;
 }
 
-/* The line between the Save manager and the settings pages. */
+/* The SETTINGS label and line between the Save manager and the settings pages. */
 .nav-separator {
+  flex: 0 0 auto;
+  margin: 6px 7px 2px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.nav-separator::after {
+  content: "";
+  display: block;
   height: 1px;
-  flex: 0 0 1px;
-  margin: 6px 7px;
+  margin-top: 5px;
   background: rgba(22, 50, 74, 0.9);
 }
 

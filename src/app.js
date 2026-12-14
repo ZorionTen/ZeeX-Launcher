@@ -8,12 +8,13 @@ import { navMeta } from './nav-meta.mjs';
 import { engineUpdateRow } from './engine-update.mjs';
 import { detailsKey, engineDetails, launcherDetails } from './details-card.mjs';
 import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
+import { activeSaveContainers } from './save-list.mjs';
 
 const api = window.zeex;
 
 const icons = {
   saves:
-    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z"/><path d="M2.5 6.5h11M5.5 9.5h3.5"/></svg>',
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 2.5h8.1l2.8 2.8v8.2H2.8z"/><path d="M5.2 2.5v3.4h5.2V2.5"/><path d="M4.8 9.4h6.4v4.1H4.8z"/></svg>',
   general:
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h5M10.5 4h3M2.5 8h3M8.5 8h5M2.5 12h6.5M12 12h1.5"/><circle cx="9" cy="4" r="1.6"/><circle cx="7" cy="8" r="1.6"/><circle cx="10.5" cy="12" r="1.6"/></svg>',
   advanced:
@@ -221,18 +222,18 @@ async function chooseGame() {
 // Navigation
 // ---------------------------------------------------------------------------------------
 // The Save manager stands alone at the top of the sidebar; every other page is settings. The
-// one-line separator is drawn where the group changes, so adding a settings page needs nothing
-// here.
+// separator is drawn where the group changes, so adding a settings page needs nothing here.
 function pageIcon(page) {
   if (page.launcher) return icons.launcher;
   if (page.saves) return icons.saves;
   return page.dev ? icons.advanced : icons.general;
 }
 
-function navSeparator() {
+function navSeparator(label = '') {
   const line = document.createElement('div');
   line.className = 'nav-separator';
   line.setAttribute('role', 'presentation');
+  if (label) line.textContent = label;
   return line;
 }
 
@@ -241,7 +242,9 @@ function renderNav() {
   let lastGroup = null;
   state.pages.forEach((page, index) => {
     const group = page.group || 'settings';
-    if (lastGroup !== null && group !== lastGroup) el.nav.appendChild(navSeparator());
+    if (lastGroup !== null && group !== lastGroup) {
+      el.nav.appendChild(navSeparator(group === 'settings' ? 'SETTINGS' : ''));
+    }
     lastGroup = group;
     if (page.launcher) {
       const spacer = document.createElement('div');
@@ -262,7 +265,7 @@ function renderNav() {
     el.nav.appendChild(button);
   });
   if (!state.pages.some((page) => page.launcher)) {
-    if (lastGroup !== null && lastGroup !== 'settings') el.nav.appendChild(navSeparator());
+    if (lastGroup !== null && lastGroup !== 'settings') el.nav.appendChild(navSeparator('SETTINGS'));
     const spacer = document.createElement('div');
     spacer.className = 'nav-spacer';
     el.nav.appendChild(spacer);
@@ -1179,10 +1182,11 @@ function renderSavesLists() {
     return;
   }
 
-  if (savesView.containers.length === 0) {
+  const containers = activeSaveContainers(savesView.containers);
+  if (containers.length === 0) {
     savesView.active.appendChild(savesMeta('There are no saves in the live tree yet.'));
   }
-  for (const container of savesView.containers) {
+  for (const container of containers) {
     const meta = `${container.name} · v${container.version} · ${formatBytes(container.bytes)} · ` +
       `${formatTime(container.modified)}`;
     const buttons = [];

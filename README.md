@@ -73,14 +73,16 @@ can be tried without saving it.
 
 ## Save manager
 
-The sidebar's first page is the **Save manager**, with a line under it separating it from the
-settings pages (General, Advanced, Launcher). It reads the live saves when the page opens — never
-during the window's first paint — and draws two cards:
+The sidebar's first page is the **Save manager**, with a **SETTINGS** label and line under it
+separating it from the settings pages (General, Advanced, Launcher). It reads the live saves when
+the page opens — never during the window's first paint — and draws two cards:
 
-- **Active saves** — one row per container the game is writing
+- **Active saves** — one row per save container the game is writing
   (`%LOCALAPPDATA%\larp\data\<title id>\saves\<xuid>\<config>\<container>~<hash>\v<N>`): the title
   from the container's `ASAV` header, the container name, its newest version, size and time.
-  **Backup** copies that container, and only that container, into the store.
+  Only manual saves and the autosave (`SARC*`) are listed; the title's `Player` and settings
+  containers stay in the tree and in any snapshot, but are not saves. **Backup** copies that
+  container, and only that container, into the store.
 - **Backed up saves** — one row per snapshot in the store, with its scope, file count, size and
   time. **Load** puts it back; an invalid snapshot is listed with its reason and has no Load.
 
@@ -300,8 +302,8 @@ The Launcher page's **STARTUP** card has a **Developer mode** switch, off by def
 `launcher.json` the moment it is flipped (no restart). It only decides what the panel shows; it
 never changes the engine's files.
 
-- **Off** the sidebar is **Save manager**, a line, then **General** and **Launcher**, and General
-  carries the player's rows. The custom launch command is hidden too.
+- **Off** the sidebar is **Save manager**, the **SETTINGS** label and line, then **General** and
+  **Launcher**, and General carries the player's rows. The custom launch command is hidden too.
 - **On** the **Advanced** page appears (the diagnostics above) with a note that it is for
   support, and the custom launch command appears under **CUSTOM LAUNCH** on the Launcher page.
 
@@ -330,8 +332,8 @@ Schema:
 
 - `pages[]` — `title`, `subtitle`, optional `subtitles` (a map from console value to subtitle),
   optional `console`, optional `group` and `saves`, and `sections[]`.
-- `group` — `"save"` or `"settings"` (the default). The sidebar draws a one-line separator where
-  the group changes, so the Save manager stands alone above the settings pages.
+- `group` — `"save"` or `"settings"` (the default). The sidebar draws the **SETTINGS** label and
+  line where the group changes, so the Save manager stands alone above the settings pages.
 - `saves: true` — the page is the **Save manager**: the renderer draws its two cards (active saves
   and backed-up saves) instead of rows, and the page holds no `sections`.
 - `sections[]` — `title`, optional `hint`, and `rows[]`.
