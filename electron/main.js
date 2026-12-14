@@ -1058,12 +1058,12 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('saves:backup', (event, dir) => {
+  ipcMain.handle('saves:backup', (event, title) => {
     const roots = saveRoots();
     const result = saves.backup({
       saves: roots.saves,
       store: roots.store,
-      dir,
+      title: typeof title === 'string' ? title : '',
       running: gameRunning,
     });
     setStatus(result.message, !result.ok);
@@ -1080,14 +1080,6 @@ function registerIpc() {
       scope: request.scope,
       running: gameRunning,
     });
-    setStatus(result.message, !result.ok);
-    return result;
-  });
-
-  // The autosave is the one container the panel may only delete: no copy is kept.
-  ipcMain.handle('saves:delete-autosave', () => {
-    const roots = saveRoots();
-    const result = saves.deleteAutosave({ saves: roots.saves, running: gameRunning });
     setStatus(result.message, !result.ok);
     return result;
   });

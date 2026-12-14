@@ -102,6 +102,23 @@
     </div>
   </div>
 
+  <div class="modal-layer" id="backupLayer" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+      <h2 id="backupTitle">Back up all saves</h2>
+      <p class="modal-body">Copies the whole saves tree into the store. Give this backup a name.</p>
+      <label class="modal-field">
+        <span>Backup name</span>
+        <input type="text" class="modal-input" id="backupName" maxlength="120" spellcheck="false"
+          autocomplete="off">
+      </label>
+      <p class="modal-error" id="backupError" hidden>Enter a backup name.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn compact outline" id="backupCancel">Cancel</button>
+        <button type="button" class="btn compact primary" id="backupConfirm">Back up</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

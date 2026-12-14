@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const saves = require('../electron/saves');
 const game = require('../electron/game');
@@ -24,6 +25,7 @@ const OTHER = 'SARC0008~0123456789abcdef';
 const AUTOSAVE = 'SARC0015~0011223344556677';
 const PLAYER = 'Player~1111222233334444';
 const SETTINGS = 'SettingsProfileSettings~5555666677778888';
+const SHELL_SCRIPT = path.resolve(__dirname, '..', '..', 'ZeeX', 'scripts', 'zx-save-safe.sh');
 
 // Every sandbox this file made, removed when the last test is done.
 const made = [];
@@ -34,7 +36,7 @@ function sandbox() {
   made.push(root);
   return {
     root,
-    saves: path.join(root, 'larp', 'data', 'TITLE1', 'saves'),
+    saves: path.join(root, 'larp', 'data', 'ABCD1234', 'saves'),
     store: path.join(root, 'victory', 'save-safe'),
   };
 }
@@ -43,23 +45,39 @@ test.after(() => {
   for (const root of made) fs.rmSync(root, { recursive: true, force: true });
 });
 
-// A container's `0`: the ASAV magic, then the display title as UTF-16LE.
-function asav(title) {
-  const header = Buffer.alloc(0x20);
+// A container's `0`: the ASAV magic, saved time at 0x020, display title as UTF-16LE at 0x028,
+// slot name as ASCII at 0x128, slot number at 0x15c and completion f32 at 0x158.
+function asav(title, { savedAt, completion, slotName, slotNumber } = {}) {
+  const header = Buffer.alloc(0x160);
   header.write('ASAV', 0, 'latin1');
-  const text = Buffer.from(`${title}\u0000`, 'utf16le');
-  return Buffer.concat([header, text, Buffer.alloc(0x20)]);
+  if (Number.isFinite(savedAt)) header.writeBigUInt64LE(BigInt(savedAt), 0x20);
+  if (title) header.write(`${title}\u0000`, 0x28, 'utf16le');
+  if (slotName) header.write(slotName, 0x128, 'latin1');
+  if (Number.isFinite(completion)) header.writeFloatLE(completion, 0x158);
+  if (Number.isFinite(slotNumber)) header.writeUInt32LE(slotNumber, 0x15c);
+  return header;
 }
 
 // One container with one version: the slot files the game writes.
-function container(box, name, version, { title = '' } = {}) {
+function container(box, name, version, options = {}) {
+  const { title = '', ...header } = options;
   const dir = path.join(box.saves, '0000000000000001', 'cfg', name);
   const versionDir = path.join(dir, `v${version}`);
   fs.mkdirSync(versionDir, { recursive: true });
-  fs.writeFileSync(path.join(versionDir, '0'), title ? asav(title) : Buffer.from('plain'));
+  fs.writeFileSync(path.join(versionDir, '0'),
+    title || Object.keys(header).length > 0 ? asav(title, header) : Buffer.from('plain'));
   fs.writeFileSync(path.join(versionDir, '1'), Buffer.from(`blob ${name} v${version}`));
   fs.writeFileSync(path.join(versionDir, 'manifest'), Buffer.from('{"slot":1}'));
   return { dir, versionDir };
+}
+
+// A snapshot in the store: copy `source` under `name` and write its manifest.
+function stageSnapshot(box, name, source, { scope = '', title = '' } = {}) {
+  const dir = path.join(box.store, name);
+  fs.mkdirSync(box.store, { recursive: true });
+  fs.cpSync(source, dir, { recursive: true });
+  saves.writeManifest(dir, { source, created: name, scope, title });
+  return dir;
 }
 
 // Every file under a directory, by relative path: what a restore must leave byte-identical.
@@ -80,10 +98,26 @@ function hash(body) {
   return crypto.createHash('sha256').update(body).digest('hex');
 }
 
-test('saves:list reads a container: ASAV title, kind, newest version, bytes and time', () => {
+function shellEnv(box) {
+  return {
+    ...process.env,
+    LARP_HOME_DIR: path.join(box.root, 'larp'),
+    VICTORY_DIR: path.join(box.root, 'victory'),
+    ZX_SAFE: box.store,
+    TASKLIST: '/bin/true',
+  };
+}
+
+test('saves:list reads a container: ASAV title, kind, slot, completion, saved time, version, bytes', () => {
   const box = sandbox();
-  container(box, AUTOSAVE, 2, { title: '(Autosave) Building a Life' });
-  container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, AUTOSAVE, 2, {
+    title: '(Autosave) Building a Life',
+    savedAt: 1797259382,
+    completion: 16.83,
+    slotName: 'SARC0015',
+    slotNumber: 15,
+  });
+  container(box, MANUAL, 1, { title: 'A Life', slotName: 'SARC0000', slotNumber: 0 });
   // An older version beside the newest one: the list shows the newest only.
   fs.mkdirSync(path.join(box.saves, '0000000000000001', 'cfg', AUTOSAVE, 'v1'));
   fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', AUTOSAVE, 'v1', '0'), 'old');
@@ -94,12 +128,49 @@ test('saves:list reads a container: ASAV title, kind, newest version, bytes and 
   assert.equal(autosave.kind, 'autosave');
   assert.equal(autosave.version, 2);
   assert.equal(autosave.title, '(Autosave) Building a Life');
+  assert.equal(autosave.savedAt, 1797259382);
+  assert.ok(Math.abs(autosave.completion - 16.83) < 0.001);
+  assert.equal(autosave.slotName, 'SARC0015');
+  assert.equal(autosave.slotNumber, 15);
   assert.ok(autosave.bytes > 0);
   assert.match(autosave.modified, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
   assert.equal(autosave.dir, path.join(box.saves, '0000000000000001', 'cfg', AUTOSAVE));
   const manual = listed.containers.find((item) => item.name === MANUAL);
   assert.equal(manual.kind, 'manual');
   assert.equal(manual.title, 'A Life');
+  assert.equal(manual.slotName, 'SARC0000');
+  assert.equal(manual.slotNumber, 0);
+});
+
+test('liveSaves parses completion and savedAt from the ASAV header, null when not ASAV', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, {
+    title: 'A Life',
+    savedAt: 1797259382,
+    completion: 42.5,
+    slotName: 'SARC0000',
+    slotNumber: 3,
+  });
+  // A short ASAV file has no fields past the magic: report null, never a guess.
+  container(box, OTHER, 1);
+  fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', OTHER, 'v1', '0'), 'ASAV');
+  container(box, AUTOSAVE, 1);
+  fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', AUTOSAVE, 'v1', '0'), Buffer.from('0'));
+
+  const listed = saves.liveSaves({ saves: box.saves });
+  assert.equal(listed.ok, true, listed.message);
+  const manual = listed.containers.find((item) => item.name === MANUAL);
+  assert.equal(manual.savedAt, 1797259382);
+  assert.equal(manual.completion, 42.5);
+  assert.equal(manual.slotNumber, 3);
+  const short = listed.containers.find((item) => item.name === OTHER);
+  assert.equal(short.savedAt, null);
+  assert.equal(short.completion, null);
+  assert.equal(short.title, '');
+  const plain = listed.containers.find((item) => item.name === AUTOSAVE);
+  assert.equal(plain.savedAt, null);
+  assert.equal(plain.completion, null);
+  assert.equal(plain.title, '');
 });
 
 test('Active saves lists only manual and autosave containers, not Player or Settings', async () => {
@@ -132,9 +203,8 @@ test('snapshots holding Player and Settings containers still verify and restore'
 
   // The whole-tree snapshot the shell tool wrote, with all four kinds of container in it.
   const treeName = '20261214T1443Z';
+  stageSnapshot(box, treeName, box.saves);
   const treeDir = path.join(box.store, treeName);
-  fs.cpSync(box.saves, treeDir, { recursive: true });
-  saves.writeManifest(treeDir, { source: box.saves, created: treeName });
   assert.equal(saves.verifySnapshot(treeDir, { hashes: true }).ok, true);
   const listed = saves.backups({ store: box.store });
   assert.equal(listed.snapshots.find((item) => item.name === treeName).valid, true);
@@ -145,14 +215,14 @@ test('snapshots holding Player and Settings containers still verify and restore'
   assert.deepEqual(tree(box.saves), original, 'Player and Settings came back with the whole tree');
 
   // A per-container snapshot made earlier for Player verifies and restores in place too.
-  const backed = saves.backup({ saves: box.saves, store: box.store, dir: player.dir });
-  assert.equal(backed.ok, true, backed.message);
-  assert.equal(saves.verifySnapshot(path.join(box.store, backed.name), { hashes: true }).ok, true);
+  const backedName = '20260101T0002Z';
+  stageSnapshot(box, backedName, player.dir, { scope: `container=${PLAYER}` });
+  assert.equal(saves.verifySnapshot(path.join(box.store, backedName), { hashes: true }).ok, true);
   fs.writeFileSync(path.join(player.versionDir, '1'), 'changed again');
   const restoredOne = saves.restore({
     saves: box.saves,
     store: box.store,
-    name: backed.name,
+    name: backedName,
     scope: `container=${PLAYER}`,
   });
   assert.equal(restoredOne.ok, true, restoredOne.message);
@@ -166,12 +236,28 @@ test('a container whose 0 is not ASAV has no title, not a guess', () => {
   assert.equal(listed.containers[0].title, '');
 });
 
-test('a container snapshot writes the shell tool\'s manifest layout, with a scope line', () => {
+test('cleanTitle strips control characters and newlines, collapses whitespace and caps length', () => {
+  assert.equal(saves.cleanTitle('  My\r\n\t backup\u0007  name  '), 'My backup name');
+  assert.equal(saves.cleanTitle('line one\nline two'), 'line one line two');
+  assert.equal(saves.cleanTitle('\u0000\u0001'), '');
+  assert.equal(saves.cleanTitle(null), '');
+  assert.equal(saves.cleanTitle('x'.repeat(200)).length, 120);
+  assert.equal(saves.cleanTitle(`${'a'.repeat(120)}\n\nbbb`), 'a'.repeat(120));
+});
+
+test('a whole-tree backup writes the shell tool\'s layout with a sanitised title line', () => {
   const box = sandbox();
   const made = container(box, MANUAL, 1, { title: 'A Life' });
-  const result = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  container(box, PLAYER, 1, { title: 'Player' });
+  const result = saves.backup({
+    saves: box.saves,
+    store: box.store,
+    title: '  Building\r\n\t a Life\u0007  ',
+  });
   assert.equal(result.ok, true, result.message);
   assert.equal(result.name, fs.readdirSync(box.store).find((name) => /^\d/.test(name)));
+  assert.match(result.name, /^\d{8}T\d{4}Z$/);
 
   const text = fs.readFileSync(path.join(box.store, result.name, 'manifest.txt'), 'utf8');
   assert.ok(text.endsWith('\n'));
@@ -181,18 +267,31 @@ test('a container snapshot writes the shell tool\'s manifest layout, with a scop
   assert.match(lines[1], /^created: \d{8}T\d{4}Z$/);
   assert.match(lines[2], /^files: \d+$/);
   assert.match(lines[3], /^bytes: \d+$/);
-  assert.equal(lines[4], `scope: container=${MANUAL}`);
+  assert.equal(lines[4], 'title: Building a Life');
   const hashes = lines.slice(5);
   assert.equal(hashes.length, Number(lines[2].slice('files: '.length)));
   for (const line of hashes) assert.match(line, /^[0-9a-f]{64} {2}\S/);
   const paths = hashes.map((line) => line.slice(66));
   assert.deepEqual(paths, [...paths].sort(), 'hash lines are sorted by relative path');
-  assert.ok(paths.includes('v1/0'));
+  assert.ok(paths.includes(`0000000000000001/cfg/${MANUAL}/v1/0`));
+  assert.ok(paths.includes(`0000000000000001/cfg/${AUTOSAVE}/v1/0`), 'the autosave is in the tree');
+  assert.ok(paths.includes(`0000000000000001/cfg/${PLAYER}/v1/0`), 'Player is in the tree');
   assert.ok(!paths.includes('manifest.txt'), 'the store manifest is never hashed');
+  assert.equal(text.includes('scope:'), false, 'a whole-tree snapshot has no scope line');
   assert.equal(text.includes('manifest.txt'), false);
+
+  const check = saves.verifySnapshot(path.join(box.store, result.name), { hashes: true });
+  assert.equal(check.ok, true, check.why);
+  assert.equal(check.info.title, 'Building a Life');
+  assert.equal(check.info.scope, 'tree');
+  const listed = saves.backups({ store: box.store }).snapshots[0];
+  assert.equal(listed.title, 'Building a Life');
+  assert.equal(listed.scope, 'tree');
+  assert.equal(listed.legacy, false);
+  assert.ok(made.versionDir);
 });
 
-test('a tree manifest is byte-identical to the shell tool\'s layout', () => {
+test('a tree manifest without a title is byte-identical to the shell tool\'s layout', () => {
   const box = sandbox();
   const treeDir = path.join(box.root, 'tree');
   fs.mkdirSync(path.join(treeDir, 'a'), { recursive: true });
@@ -208,23 +307,61 @@ test('a tree manifest is byte-identical to the shell tool\'s layout', () => {
     `${hash('two')}  b\n`);
   // A manifest without a scope line is the whole tree, as the shell tool's are.
   assert.equal(saves.readManifest(treeDir).info.scope, 'tree');
+  assert.equal(saves.readManifest(treeDir).info.title, '');
 });
 
-test('a container restore round-trips the bytes and leaves every other container untouched', () => {
+test('a title-bearing manifest round-trips through the launcher and the shell verifier', (t) => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const result = saves.backup({
+    saves: box.saves,
+    store: box.store,
+    title: 'Name: with colon and spaces',
+  });
+  assert.equal(result.ok, true, result.message);
+  const snapDir = path.join(box.store, result.name);
+
+  assert.equal(saves.verifySnapshot(snapDir, { hashes: true }).ok, true);
+  assert.equal(saves.readManifest(snapDir).info.title, 'Name: with colon and spaces');
+
+  if (process.platform === 'win32' || !fs.existsSync(SHELL_SCRIPT)) {
+    t.skip('the shell verifier is not available beside this checkout');
+    return;
+  }
+  const listed = execFileSync('bash', [SHELL_SCRIPT, 'list'], { env: shellEnv(box), encoding: 'utf8' });
+  assert.match(listed, /title: Name: with colon and spaces/);
+
+  // The shell tool accepts the manifest and restores the snapshot over the live tree.
+  const before = tree(box.saves);
+  fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', MANUAL, 'v1', '1'), 'changed');
+  const restored = execFileSync('bash', [SHELL_SCRIPT, 'restore', result.name], {
+    env: shellEnv(box),
+    encoding: 'utf8',
+  });
+  assert.match(restored, /restored/);
+  assert.deepEqual(tree(box.saves), before);
+});
+
+test('a legacy container snapshot is listed and marked, and still restores per-container', () => {
   const box = sandbox();
   const made = container(box, MANUAL, 1, { title: 'A Life' });
   const other = container(box, OTHER, 1, { title: 'Other' });
   const before = tree(made.versionDir);
   const otherBefore = tree(other.versionDir);
 
-  const backup = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
-  assert.equal(backup.ok, true, backup.message);
+  const name = '20260101T0001Z';
+  stageSnapshot(box, name, made.dir, { scope: `container=${MANUAL}` });
+  const listed = saves.backups({ store: box.store }).snapshots.find((item) => item.name === name);
+  assert.equal(listed.valid, true);
+  assert.equal(listed.legacy, true);
+  assert.equal(listed.scope, `container=${MANUAL}`);
+  assert.equal(listed.title, '');
   fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
 
   const result = saves.restore({
     saves: box.saves,
     store: box.store,
-    name: backup.name,
+    name,
     scope: `container=${MANUAL}`,
   });
   assert.equal(result.ok, true, result.message);
@@ -246,11 +383,13 @@ test('a whole-tree snapshot is restored over the saves root, and only as one', (
   const box = sandbox();
   const made = container(box, MANUAL, 1, { title: 'A Life' });
   const whole = tree(box.saves);
-  // A tree snapshot made by hand, in the shell tool's own layout: the whole saves tree.
-  const name = '20260101T0000Z';
-  const dir = path.join(box.store, name);
-  fs.cpSync(box.saves, dir, { recursive: true });
-  saves.writeManifest(dir, { source: box.saves, created: name });
+  // The shell tool's real-shaped untitled snapshot: the whole saves tree, no title line.
+  const name = '20261214T1443Z';
+  stageSnapshot(box, name, box.saves);
+  const listed = saves.backups({ store: box.store }).snapshots.find((item) => item.name === name);
+  assert.equal(listed.title, '');
+  assert.equal(listed.scope, 'tree');
+  assert.equal(listed.legacy, false);
   fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
 
   const mismatch = saves.restore({ saves: box.saves, store: box.store, name, scope: `container=${MANUAL}` });
@@ -264,12 +403,28 @@ test('a whole-tree snapshot is restored over the saves root, and only as one', (
   assert.match(result.message, /was backed up as /);
 });
 
-test('a snapshot whose bytes changed is refused, and nothing is restored', () => {
+test('restore works on a title-bearing backup snapshot', () => {
   const box = sandbox();
   const made = container(box, MANUAL, 1, { title: 'A Life' });
-  const backup = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  const whole = tree(box.saves);
+  const backup = saves.backup({ saves: box.saves, store: box.store, title: 'Before the heist' });
+  assert.equal(backup.ok, true, backup.message);
+  assert.equal(saves.readManifest(path.join(box.store, backup.name)).info.title, 'Before the heist');
+  fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
+
+  const result = saves.restore({ saves: box.saves, store: box.store, name: backup.name, scope: 'tree' });
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(tree(box.saves), whole);
+});
+
+test('a snapshot whose bytes changed is refused, and nothing is restored', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const backup = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(backup.ok, true, backup.message);
   const before = tree(box.saves);
-  const blob = path.join(box.store, backup.name, 'v1', '1');
+  const blob = path.join(box.store, backup.name, '0000000000000001', 'cfg', MANUAL, 'v1', '1');
   const bytes = fs.readFileSync(blob);
   bytes[0] = bytes[0] === 0x41 ? 0x42 : 0x41;
   fs.writeFileSync(blob, bytes);
@@ -277,7 +432,7 @@ test('a snapshot whose bytes changed is refused, and nothing is restored', () =>
   const result = saves.restore({ saves: box.saves, store: box.store, name: backup.name });
   assert.equal(result.ok, false);
   assert.match(result.message, /not a usable snapshot/);
-  assert.match(result.message, /hash differs: v1\/1/);
+  assert.match(result.message, /hash differs: 0000000000000001\/cfg\/SARC0007~abcdef0123456789\/v1\/1/);
   assert.deepEqual(tree(box.saves), before, 'the live saves are untouched');
 });
 
@@ -317,61 +472,12 @@ test('an invalid snapshot is listed with its reason, never hidden', () => {
   assert.match(refused.message, /not a usable snapshot/);
 });
 
-test('the autosave container is deleted whole, every version: no copy is kept', () => {
-  const box = sandbox();
-  const auto = container(box, AUTOSAVE, 2, { title: '(Autosave) A Life' });
-  const manual = container(box, MANUAL, 1, { title: 'A Life' });
-  const old = path.join(auto.dir, 'v1');
-  fs.mkdirSync(old);
-  fs.writeFileSync(path.join(old, '0'), 'older autosave');
-  const manualBefore = tree(manual.dir);
-
-  const result = saves.deleteAutosave({ saves: box.saves });
-  assert.equal(result.ok, true, result.message);
-  assert.match(result.message, /cannot be undone/);
-  assert.equal(fs.existsSync(auto.dir), false, 'the whole container, every version, is gone');
-  assert.equal(fs.existsSync(auto.versionDir), false);
-  assert.equal(fs.existsSync(old), false, 'the older version is gone too, not promoted back');
-  assert.deepEqual(tree(manual.dir), manualBefore, 'no other container is touched');
-  assert.equal(fs.existsSync(box.store), false, 'nothing was copied into the store');
-});
-
-test('the autosave is refused by backup and restore, only delete is allowed', () => {
-  const box = sandbox();
-  const auto = container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
-
-  const backed = saves.backup({ saves: box.saves, store: box.store, dir: auto.dir });
-  assert.equal(backed.ok, false);
-  assert.match(backed.message, /the autosave can only be deleted/i);
-  assert.equal(fs.existsSync(box.store), false, 'nothing was written to the store');
-
-  const shortScope = saves.restore({
-    saves: box.saves,
-    store: box.store,
-    name: 'x',
-    scope: 'container=SARC0015',
-  });
-  assert.equal(shortScope.ok, false);
-  assert.match(shortScope.message, /the autosave can only be deleted/i);
-  assert.equal(fs.existsSync(box.store), false);
-
-  // A snapshot whose own manifest names the autosave is refused even with no scope asked.
-  const name = '20260101T0000Z';
-  const snapshot = path.join(box.store, name);
-  fs.cpSync(auto.dir, snapshot, { recursive: true });
-  saves.writeManifest(snapshot, { source: auto.dir, created: name, scope: `container=${AUTOSAVE}` });
-  const fromManifest = saves.restore({ saves: box.saves, store: box.store, name });
-  assert.equal(fromManifest.ok, false);
-  assert.match(fromManifest.message, /the autosave can only be deleted/i);
-  assert.equal(fs.existsSync(auto.versionDir), true, 'the autosave is still in the live tree');
-});
-
 test('a failed pre-restore snapshot leaves the live tree untouched and reports it', () => {
   const box = sandbox();
-  const made = container(box, MANUAL, 1, { title: 'A Life' });
-  const backup = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const backup = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
   assert.equal(backup.ok, true, backup.message);
-  fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
+  fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', MANUAL, 'v1', '1'), 'played on');
   const before = tree(box.saves);
   const storeBefore = fs.readdirSync(box.store).sort();
 
@@ -389,7 +495,7 @@ test('a failed pre-restore snapshot leaves the live tree untouched and reports i
       saves: box.saves,
       store: box.store,
       name: backup.name,
-      scope: `container=${MANUAL}`,
+      scope: 'tree',
     });
   } finally {
     stub.mock.restore();
@@ -403,17 +509,17 @@ test('a failed pre-restore snapshot leaves the live tree untouched and reports i
 
 test('a failed final rename rolls the old live tree back byte-identically', () => {
   const box = sandbox();
-  const made = container(box, MANUAL, 1, { title: 'A Life' });
-  const backup = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const backup = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
   assert.equal(backup.ok, true, backup.message);
-  fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
+  fs.writeFileSync(path.join(box.saves, '0000000000000001', 'cfg', MANUAL, 'v1', '1'), 'played on');
   const before = tree(box.saves);
-  const stage = path.join(path.dirname(made.dir), `.${path.basename(made.dir)}.incoming-${process.pid}`);
+  const stage = path.join(path.dirname(box.saves), `.saves.incoming-${process.pid}`);
 
   const realRename = fs.renameSync;
   let failed = 0;
   const stub = mock.method(fs, 'renameSync', (from, to) => {
-    if (from === stage && to === made.dir) {
+    if (from === stage && to === box.saves) {
       failed += 1;
       throw new Error('rename denied');
     }
@@ -425,7 +531,7 @@ test('a failed final rename rolls the old live tree back byte-identically', () =
       saves: box.saves,
       store: box.store,
       name: backup.name,
-      scope: `container=${MANUAL}`,
+      scope: 'tree',
     });
   } finally {
     stub.mock.restore();
@@ -439,9 +545,9 @@ test('a failed final rename rolls the old live tree back byte-identically', () =
 
 test('a failed process query is "cannot tell" and refuses every save action', () => {
   const box = sandbox();
-  const made = container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, MANUAL, 1, { title: 'A Life' });
   container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
-  const backup = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  const backup = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
   assert.equal(backup.ok, true, backup.message);
   const before = tree(box.saves);
 
@@ -455,15 +561,14 @@ test('a failed process query is "cannot tell" and refuses every save action', ()
   const results = [
     saves.liveSaves({ saves: box.saves, running }),
     saves.backups({ store: box.store, running }),
-    saves.backup({ saves: box.saves, store: box.store, dir: made.dir, running }),
+    saves.backup({ saves: box.saves, store: box.store, title: 'A Life', running }),
     saves.restore({
       saves: box.saves,
       store: box.store,
       name: backup.name,
-      scope: `container=${MANUAL}`,
+      scope: 'tree',
       running,
     }),
-    saves.deleteAutosave({ saves: box.saves, running }),
   ];
   for (const result of results) {
     assert.equal(result.ok, false);
@@ -490,9 +595,8 @@ test('every save action refuses while the game runs', () => {
   const running = () => true;
   assert.equal(saves.liveSaves({ saves: box.saves, running }).ok, false);
   assert.equal(saves.backups({ store: box.store, running }).ok, false);
-  assert.equal(saves.backup({ saves: box.saves, store: box.store, dir: made.dir, running }).ok, false);
+  assert.equal(saves.backup({ saves: box.saves, store: box.store, title: 'x', running }).ok, false);
   assert.equal(saves.restore({ saves: box.saves, store: box.store, name: 'x', running }).ok, false);
-  assert.equal(saves.deleteAutosave({ saves: box.saves, running }).ok, false);
   // A guard that cannot run is a closed gate, not an open one.
   assert.equal(saves.liveSaves({ saves: box.saves, running: () => { throw new Error('no'); } }).ok, false);
   assert.equal(fs.existsSync(made.versionDir), true);
@@ -500,11 +604,11 @@ test('every save action refuses while the game runs', () => {
 
 test('the store lock is a shared directory: a second writer refuses, a stale one is broken', () => {
   const box = sandbox();
-  const made = container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, MANUAL, 1, { title: 'A Life' });
   fs.mkdirSync(path.join(box.store, '.lock'), { recursive: true });
   fs.writeFileSync(path.join(box.store, '.lock', 'pid'), '999999\n');
 
-  const refused = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  const refused = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
   assert.equal(refused.ok, false);
   assert.match(refused.message, /\.lock is held/);
   assert.match(refused.message, /pid 999999/);
@@ -512,7 +616,7 @@ test('the store lock is a shared directory: a second writer refuses, a stale one
 
   const old = new Date(Date.now() - 20 * 60 * 1000);
   fs.utimesSync(path.join(box.store, '.lock'), old, old);
-  const broken = saves.backup({ saves: box.saves, store: box.store, dir: made.dir });
+  const broken = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
   assert.equal(broken.ok, true, broken.message);
   assert.match(broken.message, /stale/);
   assert.match(broken.message, /was broken/);
@@ -529,20 +633,19 @@ test('a flattened tree is refused everywhere it is read', () => {
   const listed = saves.liveSaves({ saves: box.saves });
   assert.equal(listed.ok, false);
   assert.match(listed.message, /flattened tree/);
-  const backed = saves.backup({ saves: box.saves, store: box.store, dir: flat });
+  const backed = saves.backup({ saves: box.saves, store: box.store, title: 'x' });
   assert.equal(backed.ok, false);
   assert.match(backed.message, /flattened tree/);
-  assert.equal(saves.deleteAutosave({ saves: box.saves }).ok, false);
 });
 
 test('a store inside the saves tree, or a saves tree inside the store, is refused', () => {
   const box = sandbox();
-  const made = container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, MANUAL, 1, { title: 'A Life' });
 
   const insideSaves = saves.backup({
     saves: box.saves,
     store: path.join(box.saves, 'store'),
-    dir: made.dir,
+    title: 'A Life',
   });
   assert.equal(insideSaves.ok, false);
   assert.match(insideSaves.message, /inside it/);
@@ -555,7 +658,7 @@ test('a store inside the saves tree, or a saves tree inside the store, is refuse
   const store = path.join(box2.root, 'store');
   const nested = path.join(store, 'saves');
   fs.mkdirSync(path.join(nested, '0000000000000001', 'cfg', MANUAL), { recursive: true });
-  const other = saves.backup({ saves: nested, store, dir: MANUAL });
+  const other = saves.backup({ saves: nested, store, title: 'x' });
   assert.equal(other.ok, false);
   assert.match(other.message, /are inside the store/);
 });
@@ -567,4 +670,26 @@ test('an empty store lists nothing and says so, without making one', () => {
   assert.deepEqual(listed.snapshots, []);
   assert.match(listed.message, /Nothing has been backed up/);
   assert.equal(fs.existsSync(box.store), false);
+});
+
+test('the prefilled backup name is the latest save title and local saved time, with a now fallback', async () => {
+  const { defaultBackupTitle, latestActiveSave } = await import('../src/save-list.mjs');
+  const saved = new Date(2026, 11, 14, 14, 43, 10);
+  const now = new Date(2026, 11, 15, 9, 5, 0);
+  const save = {
+    kind: 'manual',
+    title: 'Building a Life',
+    savedAt: Math.floor(saved.getTime() / 1000),
+  };
+  assert.equal(defaultBackupTitle(save, now), 'Building a Life — 2026-12-14 14:43');
+  assert.equal(defaultBackupTitle({ title: 'A Life', savedAt: null }, now), 'A Life — 2026-12-15 09:05');
+  assert.equal(defaultBackupTitle({ title: '', savedAt: 0 }, now), 'Save — 2026-12-15 09:05');
+  assert.equal(defaultBackupTitle(null, now), 'Save — 2026-12-15 09:05');
+
+  const containers = [
+    { kind: 'manual', title: 'Older', savedAt: 100 },
+    { kind: 'autosave', title: 'Newest', savedAt: 200 },
+    { kind: 'player', title: 'Player', savedAt: 999 },
+  ];
+  assert.equal(latestActiveSave(containers).title, 'Newest');
 });

@@ -79,21 +79,25 @@ the page opens — never during the window's first paint — and draws two cards
 
 - **Active saves** — one row per save container the game is writing
   (`%LOCALAPPDATA%\larp\data\<title id>\saves\<xuid>\<config>\<container>~<hash>\v<N>`): the title
-  from the container's `ASAV` header, the container name, its newest version, size and time.
-  Only manual saves and the autosave (`SARC*`) are listed; the title's `Player` and settings
-  containers stay in the tree and in any snapshot, but are not saves. **Backup** copies that
-  container, and only that container, into the store.
-- **Backed up saves** — one row per snapshot in the store, with its scope, file count, size and
-  time. **Load** puts it back; an invalid snapshot is listed with its reason and has no Load.
+  from the container's `ASAV` header, slot name and slot number, newest version, completion %,
+  saved time (the header's `0x020` Unix time, never the directory mtime) and size. Only manual
+  saves and the autosave (`SARC*`) are listed; the title's `Player` and settings containers stay
+  in the tree and in any snapshot, but are not saves. Rows have no buttons: the card header has
+  one **Backup**, which prompts for a name (prefilled with the latest active save's title and
+  local saved date-time, editable, non-empty) and copies the **whole saves tree** into the store.
+- **Backed up saves** — one row per snapshot in the store, showing its title (or `(untitled)`
+  for a snapshot with no `title:` line), timestamp, file count, size and scope. Legacy
+  per-container snapshots from the previous build are marked `single save — older launcher` and
+  stay restorable. **Restore** opens a warning that names the backup, the active saves being
+  replaced and the `<name>-prerestore` safety copy in the store, with **Cancel** / **Replace all
+  saves** (Enter on Cancel, Escape cancels); an invalid snapshot is listed with its reason and has
+  no Restore.
 
-Restoring is **in place only**: a container snapshot goes back into the same container directory,
-and a snapshot whose container is no longer in the live tree is refused — the panel never moves a
-save to another slot. A whole-tree snapshot (the shell tool's own) replaces the whole saves root.
-Before anything is replaced, the live copy is snapshotted first (`<name>-prerestore`), so a load
-can itself be undone; the status line names that copy, and names the tree the restore replaced.
-
-The autosave container (`SARC0015`) has **Delete** only, never Backup, behind a dialog that says it
-cannot be undone: its current version directory is removed and no copy is kept.
+**Restore** replaces the whole saves root with a whole-tree snapshot (the shell tool's own or a
+launcher backup); a legacy single-container snapshot still goes back in place in the container it
+came from, and one whose container is no longer in the live tree is refused. Before anything is
+replaced, the live copy is snapshotted first (`<name>-prerestore`), so a restore can itself be
+undone; the status line names that copy, and names the tree the restore replaced.
 
 Every action refuses while the game runs (the title writes its saves as it plays), refuses a
 flattened tree, and refuses a store that is, contains or sits inside the saves root.
@@ -105,8 +109,8 @@ writes, and the two tools read each other's snapshots:
 
 | Path | Meaning |
 | --- | --- |
-| `manifest.txt` | `source:`, `created:`, `files:`, `bytes:`, then one `<sha256>  <relative path>` line per file, sorted. Written last, so a half-written snapshot never appears. |
-| `scope: container=<dir>` | Optional. The snapshot holds that one container: the shell tool refuses to restore it, and the launcher restores it in place only. **No scope line means the whole saves tree.** |
+| `manifest.txt` | `source:`, `created:`, `files:`, `bytes:`, optional `title:` (launcher backup name, sanitised to 120 chars), then one `<sha256>  <relative path>` line per file, sorted. Written last, so a half-written snapshot never appears. |
+| `scope: container=<dir>` | Legacy only: snapshots made by the previous launcher build hold one container. The shell tool refuses to restore one; the launcher restores it in place only. **No scope line means the whole saves tree.** |
 | `.lock/` | One writer at a time, across both tools: the directory exists while a backup or restore runs, `pid` inside names the holder, and a lock older than ten minutes is stale — it is broken, with a line saying so. |
 
 `restore` verifies the counts **and every hash** before it writes, builds the new tree in a

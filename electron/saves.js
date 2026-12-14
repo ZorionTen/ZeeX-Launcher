@@ -17,13 +17,14 @@
 //   created: <UTC stamp, YYYYMMDDTHHMMZ>
 //   files: <count, manifest.txt excluded>
 //   bytes: <total, manifest.txt excluded>
-//   scope: container=<container directory name>        (launcher snapshots only)
+//   title: <optional display name for a launcher backup>
+//   scope: container=<container directory name>        (older launcher snapshots only)
 //   <sha256>  <relative path>                          (sorted, one per file)
 //
-// A manifest with no `scope:` line is a whole-tree snapshot (the shell tool's own). A
-// `scope: container=…` snapshot holds one container and is restored by the launcher only, in the
-// slot it came from; the shell tool refuses it because restoring it would wipe the rest of the
-// tree.
+// A manifest with no `scope:` line is a whole-tree snapshot (the shell tool's own and every backup
+// this build makes). A `scope: container=…` snapshot was made by the previous build: it holds one
+// container and is still restored by the launcher only, in the slot it came from; the shell tool
+// refuses it because restoring it would wipe the rest of the tree.
 //
 // Every function that reads or writes the live tree refuses while the game runs (the title writes
 // the autosave as it plays, so a copy would be torn), refuses a flattened tree (one with no slot
@@ -37,21 +38,40 @@ const path = require('node:path');
 // A container directory: the game's id, a tilde, sixteen hex digits.
 const CONTAINER = /^(.+)~([0-9a-fA-F]{16})$/;
 const VERSION = /^v(\d+)$/;
-// The autosave's container. It is the one the panel may only delete: the title rewrites it as it
-// plays, and a copy of it restored over a newer one would lose the session either way.
+// The autosave's container: the title rewrites it as it plays.
 const AUTOSAVE_CONTAINER = 'SARC0015';
 const MANIFEST = 'manifest.txt';
 const LOCK_NAME = '.lock';
 // A lock older than ten minutes was left behind by a process that died; it is broken, and the
 // caller is told so in the line it reports.
 const LOCK_STALE_MS = 10 * 60 * 1000;
+// The ASAV header: one read covers the title, saved time, slot identity and completion. The
+// title scan keeps its old 0x120 window so later binary fields never decode as title text.
 const TITLE_HEADER = 0x120;
+const HEADER_READ = 0x160;
+const SAVED_AT_OFFSET = 0x020;
+const SLOT_NAME_OFFSET = 0x128;
+const SLOT_NAME_END = 0x150;
+const COMPLETION_OFFSET = 0x158;
+const SLOT_NUMBER_OFFSET = 0x15c;
+const TITLE_MAX = 120;
 
 const RUNNING_MESSAGE = 'The game is running and is writing its saves — close it first.';
 const UNKNOWN_MESSAGE = 'The running-process check could not be made — refusing to touch the live saves.';
 const FLAT_MESSAGE = 'The saves folder has no slot directory in it: it is a flattened tree, ' +
   'which the game reads as no saved games — nothing was copied or replaced.';
-const AUTOSAVE_ONLY_DELETE = 'In this launcher the autosave can only be deleted';
+
+// A backup name is cosmetic metadata in the manifest: strip control characters (including
+// newlines), collapse whitespace, trim, and cap at 120 characters. Never validate it against the
+// live tree — it only labels the snapshot.
+function cleanTitle(text) {
+  if (typeof text !== 'string') return '';
+  const collapsed = text
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(collapsed).slice(0, TITLE_MAX).join('').trim();
+}
 
 function isPath(value) {
   return typeof value === 'string' && value.trim() !== '';
@@ -166,15 +186,18 @@ function relative(dir, file) {
   return path.relative(dir, file).split(path.sep).join('/');
 }
 
-// The manifest text, in exactly the shell tool's layout: four header lines, an optional scope
-// line, then one `<sha256>  <relative path>` line per file, sorted, and a final newline.
-function manifestText({ source, created, files, scope = '' }) {
+// The manifest text, in exactly the shell tool's layout: four header lines, an optional title
+// line, an optional scope line, then one `<sha256>  <relative path>` line per file, sorted, and a
+// final newline.
+function manifestText({ source, created, files, scope = '', title = '' }) {
   const lines = [
     `source: ${source}`,
     `created: ${created}`,
     `files: ${files.length}`,
     `bytes: ${files.reduce((sum, item) => sum + item.bytes, 0)}`,
   ];
+  const name = cleanTitle(title);
+  if (name) lines.push(`title: ${name}`);
   if (scope) lines.push(`scope: ${scope}`);
   for (const item of files) lines.push(`${item.hash}  ${item.path}`);
   return `${lines.join('\n')}\n`;
@@ -183,7 +206,7 @@ function manifestText({ source, created, files, scope = '' }) {
 // Written last, into a snapshot directory that already holds its files: a half-written snapshot
 // never appears in the store. Exported so a test can prove the tree layout is byte-identical to
 // the shell tool's.
-function writeManifest(dir, { source, created, scope = '' }) {
+function writeManifest(dir, { source, created, scope = '', title = '' }) {
   const files = snapshotFiles(dir).map((file) => {
     let bytes = 0;
     try {
@@ -193,7 +216,7 @@ function writeManifest(dir, { source, created, scope = '' }) {
     }
     return { path: relative(dir, file), bytes, hash: sha256(file) };
   }).sort(byPath);
-  const text = manifestText({ source, created, files, scope });
+  const text = manifestText({ source, created, files, scope, title });
   fs.writeFileSync(path.join(dir, MANIFEST), text, 'utf8');
   return text;
 }
@@ -207,7 +230,15 @@ function readManifest(dir) {
   } catch (error) {
     return { ok: false, why: 'no manifest.txt — not a finished snapshot', info: null };
   }
-  const info = { source: '', created: '', files: null, bytes: null, scope: 'tree', entries: [] };
+  const info = {
+    source: '',
+    created: '',
+    files: null,
+    bytes: null,
+    title: '',
+    scope: 'tree',
+    entries: [],
+  };
   let bad = '';
   for (const line of text.split(/\r?\n/)) {
     if (line === '') continue;
@@ -225,6 +256,10 @@ function readManifest(dir) {
     }
     if (line.startsWith('bytes: ')) {
       info.bytes = Number(line.slice(7));
+      continue;
+    }
+    if (line.startsWith('title: ')) {
+      info.title = line.slice(7).trim();
       continue;
     }
     if (line.startsWith('scope: ')) {
@@ -364,8 +399,11 @@ function currentVersion(containerDir) {
   return best;
 }
 
-// The display title from a container's `0`: the file starts with `ASAV`, and the title is the
-// first printable UTF-16LE string in its header. `''` when the file is not an ASAV header.
+// The fields the panel reads from a container's `0`: the file starts with `ASAV`, the title is
+// the printable UTF-16LE string in its first 0x120 bytes, and the saved time (0x020, u64 Unix
+// seconds), slot name (0x128, ASCII), completion percentage (0x158, f32) and slot number (0x15c,
+// u32) follow. Everything comes from one header read; a missing, short or non-ASAV file reports
+// `''`/`null`, never a guess.
 //
 // A run of decoded bytes counts as a title only when every character is text (ASCII, Latin-1 and
 // Latin Extended, common punctuation) and it holds a letter or digit: binary noise decodes to
@@ -374,48 +412,75 @@ function printable(value) {
   return /^[\x20-\x7e\u00a0-\u024f\u2010-\u2027\u20ac]+$/.test(value) && /[A-Za-z0-9]/.test(value);
 }
 
-function readTitle(file) {
+function emptyHeader() {
+  return { title: '', completion: null, savedAt: null, slotName: '', slotNumber: null };
+}
+
+function readHeader(file) {
   let buffer;
   try {
     const fd = fs.openSync(file, 'r');
     try {
-      const chunk = Buffer.alloc(TITLE_HEADER);
-      const read = fs.readSync(fd, chunk, 0, TITLE_HEADER, 0);
+      const chunk = Buffer.alloc(HEADER_READ);
+      const read = fs.readSync(fd, chunk, 0, HEADER_READ, 0);
       buffer = chunk.subarray(0, read);
     } finally {
       fs.closeSync(fd);
     }
   } catch (error) {
-    return '';
+    return emptyHeader();
   }
-  if (buffer.length < 4 || buffer.subarray(0, 4).toString('latin1') !== 'ASAV') return '';
+  if (buffer.length < 4 || buffer.subarray(0, 4).toString('latin1') !== 'ASAV') {
+    return emptyHeader();
+  }
+  const titleBytes = buffer.subarray(0, Math.min(buffer.length, TITLE_HEADER));
   // The string's own byte alignment is not known, so both offsets are tried and the longest
   // printable run wins.
-  let best = '';
+  let title = '';
   for (const offset of [0, 1]) {
-    for (const part of buffer.subarray(offset).toString('utf16le').split('\u0000')) {
+    for (const part of titleBytes.subarray(offset).toString('utf16le').split('\u0000')) {
       const value = part.trim();
       if (value.length < 3 || value === 'ASAV') continue;
       if (!printable(value)) continue;
-      if (value.length > best.length) best = value;
+      if (value.length > title.length) title = value;
     }
   }
-  return best;
+  let completion = null;
+  if (buffer.length >= COMPLETION_OFFSET + 4) {
+    const value = buffer.readFloatLE(COMPLETION_OFFSET);
+    if (Number.isFinite(value)) completion = value;
+  }
+  let savedAt = null;
+  if (buffer.length >= SAVED_AT_OFFSET + 8) {
+    const value = buffer.readBigUInt64LE(SAVED_AT_OFFSET);
+    if (value > 0n && value <= BigInt(Number.MAX_SAFE_INTEGER)) savedAt = Number(value);
+  }
+  let slotName = '';
+  if (buffer.length > SLOT_NAME_OFFSET) {
+    const raw = buffer.subarray(SLOT_NAME_OFFSET, Math.min(buffer.length, SLOT_NAME_END));
+    const zero = raw.indexOf(0);
+    const text = (zero >= 0 ? raw.subarray(0, zero) : raw).toString('latin1');
+    if (/^[\x20-\x7e]+$/.test(text)) slotName = text;
+  }
+  let slotNumber = null;
+  if (buffer.length >= SLOT_NUMBER_OFFSET + 4) {
+    slotNumber = buffer.readUInt32LE(SLOT_NUMBER_OFFSET);
+  }
+  return { title, completion, savedAt, slotName, slotNumber };
 }
 
-// The autosave is the one container the panel only deletes. A settings or player-profile
-// container is named as such by the title; anything else is a manual save.
+function readTitle(file) {
+  return readHeader(file).title;
+}
+
+// A settings or player-profile container is named as such by the title; anything else is a
+// manual save (SARC0015 is the autosave).
 function containerKind(name) {
   const base = String(name).split('~')[0].toUpperCase();
   if (base === AUTOSAVE_CONTAINER) return 'autosave';
   if (base.includes('SETTING')) return 'settings';
   if (base.includes('PLAYER')) return 'player';
   return 'manual';
-}
-
-function isAutosaveScope(scope) {
-  return typeof scope === 'string' && scope.startsWith('container=') &&
-    containerKind(scope.slice('container='.length)) === 'autosave';
 }
 
 // A tree with no slot directory is flattened: the loader reports it as no saved games, so nothing
@@ -433,12 +498,17 @@ function flattened(saves) {
 function describeContainer(dir, version) {
   const name = path.basename(dir);
   const { files, bytes } = totals(version.dir);
+  const header = readHeader(path.join(version.dir, '0'));
   return {
     dir,
     name,
     kind: containerKind(name),
+    slotName: header.slotName || String(name).split('~')[0],
+    slotNumber: header.slotNumber,
     version: version.number,
-    title: readTitle(path.join(version.dir, '0')),
+    title: header.title,
+    completion: header.completion,
+    savedAt: header.savedAt,
     files,
     bytes,
     modified: version.modified,
@@ -555,7 +625,7 @@ function releaseLock(lock) {
 
 // Copy `source` into a temporary sibling of the store, write the manifest there, then move it
 // into place: a half-written snapshot never appears, and no copy lands in a finished one.
-function writeSnapshot({ store, source, scope = '', base = '' }) {
+function writeSnapshot({ store, source, scope = '', base = '', title = '' }) {
   const stamp = utcStamp();
   const temporary = path.join(store, `.incoming-${process.pid}-${crypto.randomBytes(3).toString('hex')}`);
   fs.rmSync(temporary, { recursive: true, force: true });
@@ -566,7 +636,7 @@ function writeSnapshot({ store, source, scope = '', base = '' }) {
       force: true,
       filter: (from) => path.basename(from) !== MANIFEST,
     });
-    writeManifest(temporary, { source, created: stamp, scope });
+    writeManifest(temporary, { source, created: stamp, scope, title });
     const name = uniqueName(store, base || stamp);
     fs.renameSync(temporary, path.join(store, name));
     return { name, stamp };
@@ -608,7 +678,9 @@ function backups({ store, running = () => false } = {}) {
       created,
       files: check.info && Number.isFinite(check.info.files) ? check.info.files : present.files,
       bytes: check.info && Number.isFinite(check.info.bytes) ? check.info.bytes : present.bytes,
+      title: check.info && check.info.title ? check.info.title : '',
       scope: check.info ? check.info.scope : 'tree',
+      legacy: !!(check.info && check.info.scope !== 'tree'),
       valid: check.ok,
       why: check.why,
     });
@@ -633,38 +705,28 @@ function resolveContainer(saves, value) {
 // Actions
 // ---------------------------------------------------------------------------------------
 
-// One container, out of the live tree and into the store.
-function backup({ saves, store, dir, running = () => false } = {}) {
+// The whole live tree, out of the saves folder and into the store. The title is cosmetic
+// metadata only: it names the snapshot in the manifest and is never checked against the tree.
+function backup({ saves, store, title = '', running = () => false } = {}) {
   const roots = guardRoots({ saves, store });
   if (roots) return { ok: false, message: roots, name: '' };
   const stopped = runningRefusal(running);
   if (stopped) return { ok: false, message: stopped, name: '' };
   if (flattened(saves)) return { ok: false, message: FLAT_MESSAGE, name: '' };
-  const target = resolveContainer(saves, dir);
-  if (!target) {
-    return { ok: false, message: `That save is not in the live tree any more: ${dir}.`, name: '' };
-  }
-  if (containerKind(path.basename(target)) === 'autosave') {
-    return { ok: false, message: `${AUTOSAVE_ONLY_DELETE} — it cannot be backed up.`, name: '' };
-  }
-  const version = currentVersion(target);
-  if (!version) {
-    return { ok: false, message: `${path.basename(target)} has no version to back up.`, name: '' };
-  }
   const lock = lockStore(store);
   if (!lock.ok) return { ok: false, message: lock.message, name: '' };
   try {
     const made = writeSnapshot({
       store,
-      source: target,
-      scope: `container=${path.basename(target)}`,
+      source: saves,
+      title: cleanTitle(title),
     });
     const counted = totals(path.join(store, made.name));
-    const line = `Backed up ${path.basename(target)} as ${made.name} ` +
+    const line = `Backed up the whole saves tree as ${made.name} ` +
       `(${counted.files} files, ${counted.bytes} bytes).`;
     return { ok: true, message: `${lock.message}${line}`, name: made.name };
   } catch (error) {
-    return { ok: false, message: `Could not back up ${path.basename(target)} (${error.message}).`, name: '' };
+    return { ok: false, message: `Could not back up the saves tree (${error.message}).`, name: '' };
   } finally {
     releaseLock(lock.lock);
   }
@@ -684,9 +746,6 @@ function restore({ saves, store, name, scope = '', running = () => false } = {})
   if (roots) return { ok: false, message: roots };
   const stopped = runningRefusal(running);
   if (stopped) return { ok: false, message: stopped };
-  if (isAutosaveScope(scope)) {
-    return { ok: false, message: `${AUTOSAVE_ONLY_DELETE} — it cannot be restored.` };
-  }
   if (!isPath(name)) return { ok: false, message: 'No snapshot was named.' };
   const snapshot = path.join(store, path.basename(String(name)));
   const lock = lockStore(store);
@@ -702,9 +761,6 @@ function restore({ saves, store, name, scope = '', running = () => false } = {})
       };
     }
     const info = check.info;
-    if (isAutosaveScope(info.scope)) {
-      return { ok: false, message: `${AUTOSAVE_ONLY_DELETE} — it cannot be restored.` };
-    }
     if (scope && scope !== info.scope) {
       return {
         ok: false,
@@ -720,9 +776,6 @@ function restore({ saves, store, name, scope = '', running = () => false } = {})
     } else {
       const container = info.scope.slice('container='.length);
       target = resolveContainer(saves, container);
-      if (target && containerKind(path.basename(target)) === 'autosave') {
-        return { ok: false, message: `${AUTOSAVE_ONLY_DELETE} — it cannot be restored.` };
-      }
       if (!target) {
         return {
           ok: false,
@@ -822,35 +875,15 @@ function restore({ saves, store, name, scope = '', running = () => false } = {})
   }
 }
 
-// The autosave's whole container directory, every version: no copy is kept, and the line says
-// so. It is the one container the panel only deletes.
-function deleteAutosave({ saves, running = () => false } = {}) {
-  if (!isPath(saves)) return { ok: false, message: 'No live saves folder is known.' };
-  const stopped = runningRefusal(running);
-  if (stopped) return { ok: false, message: stopped };
-  if (flattened(saves)) return { ok: false, message: FLAT_MESSAGE };
-  const target = findContainers(saves)
-    .find((dir) => containerKind(path.basename(dir)) === 'autosave');
-  if (!target) return { ok: false, message: 'There is no autosave in the live tree to delete.' };
-  try {
-    fs.rmSync(target, { recursive: true, force: true });
-  } catch (error) {
-    return { ok: false, message: `Could not delete ${target} (${error.message}).` };
-  }
-  return {
-    ok: true,
-    message: `Deleted the autosave at ${target}, every version. This cannot be undone.`,
-  };
-}
-
 module.exports = {
   AUTOSAVE_CONTAINER,
   backup,
   backups,
+  cleanTitle,
   containerKind,
-  deleteAutosave,
   liveSaves,
   manifestText,
+  readHeader,
   readManifest,
   readTitle,
   restore,

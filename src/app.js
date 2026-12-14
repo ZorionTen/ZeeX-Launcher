@@ -8,7 +8,7 @@ import { navMeta } from './nav-meta.mjs';
 import { engineUpdateRow } from './engine-update.mjs';
 import { detailsKey, engineDetails, launcherDetails } from './details-card.mjs';
 import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
-import { activeSaveContainers } from './save-list.mjs';
+import { activeSaveContainers, defaultBackupTitle, latestActiveSave } from './save-list.mjs';
 
 const api = window.zeex;
 
@@ -53,6 +53,11 @@ const el = {
   confirmBody: document.getElementById('confirmBody'),
   confirmOk: document.getElementById('confirmOk'),
   confirmCancel: document.getElementById('confirmCancel'),
+  backupLayer: document.getElementById('backupLayer'),
+  backupName: document.getElementById('backupName'),
+  backupError: document.getElementById('backupError'),
+  backupCancel: document.getElementById('backupCancel'),
+  backupConfirm: document.getElementById('backupConfirm'),
 };
 
 let state = null;
@@ -399,13 +404,17 @@ function layoutBanner() {
 // ---------------------------------------------------------------------------------------
 // Settings pages
 // ---------------------------------------------------------------------------------------
-function card(title, hint) {
+function card(title, hint, action = null) {
   const section = document.createElement('section');
   section.className = 'card';
+  const head = document.createElement('div');
+  head.className = 'card-head';
   const heading = document.createElement('h2');
   heading.className = 'card-title';
   heading.textContent = title;
-  section.appendChild(heading);
+  head.appendChild(heading);
+  if (action) head.appendChild(action);
+  section.appendChild(head);
   const accent = document.createElement('div');
   accent.className = 'card-accent';
   section.appendChild(accent);
@@ -1119,6 +1128,16 @@ function formatTime(value) {
     `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
+// A save header's saved time: Unix seconds, shown in local time to the minute. No value is
+// shown as a dash by the caller rather than guessed from the directory.
+function formatUnixTime(seconds) {
+  const at = new Date(seconds * 1000);
+  if (Number.isNaN(at.getTime())) return '';
+  const pad = (part) => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
+    `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
 function savesMeta(text, error = false) {
   const note = document.createElement('div');
   note.className = error ? 'row-note saves-meta error' : 'row-note saves-meta';
@@ -1153,11 +1172,12 @@ function savesRow({ title, meta, error = false, buttons = [] }) {
 
 function renderSavesPage() {
   const active = card('ACTIVE SAVES',
-    'The saves the game is writing now, one row per container. A backup copies one container out ' +
-    'of the live tree; the autosave can only be deleted.');
+    'The saves the game is writing now, one row per save. Backup copies the whole saves tree ' +
+    'into the store after asking for a name.',
+    detailButton('Backup', 'outline', () => backupTree()));
   const kept = card('BACKED UP SAVES',
-    'Copies kept outside the live saves. Load puts one back in the slot it came from, and the ' +
-    'save that is there is backed up first.');
+    'Copies kept outside the live saves. Restore replaces all current saves with one, and the ' +
+    'saves that are there are backed up first.');
   savesView.active = active.rowsBox;
   savesView.kept = kept.rowsBox;
   el.content.appendChild(active.section);
@@ -1187,19 +1207,20 @@ function renderSavesLists() {
     savesView.active.appendChild(savesMeta('There are no saves in the live tree yet.'));
   }
   for (const container of containers) {
-    const meta = `${container.name} · v${container.version} · ${formatBytes(container.bytes)} · ` +
-      `${formatTime(container.modified)}`;
-    const buttons = [];
-    if (container.kind === 'autosave') {
-      // The one container with no Backup: only Delete, and only after the dialog says so.
-      buttons.push(detailButton('Delete', 'danger', () => deleteAutosave(container)));
-    } else {
-      buttons.push(detailButton('Backup', 'outline', () => backupContainer(container)));
-    }
+    const completion = Number.isFinite(container.completion)
+      ? `${Math.round(container.completion * 10) / 10}%`
+      : '—';
+    const savedAt = Number.isFinite(container.savedAt) && container.savedAt > 0
+      ? formatUnixTime(container.savedAt)
+      : '—';
+    const slotNumber = Number.isFinite(container.slotNumber)
+      ? `slot ${container.slotNumber}`
+      : 'slot —';
+    const meta = `${container.slotName || container.name} · ${slotNumber} · v${container.version} · ` +
+      `${completion} · ${savedAt} · ${formatBytes(container.bytes)}`;
     savesView.active.appendChild(savesRow({
       title: container.title || container.name,
       meta,
-      buttons,
     }));
   }
 
@@ -1207,16 +1228,17 @@ function renderSavesLists() {
     savesView.kept.appendChild(savesMeta('Nothing has been backed up yet.'));
   }
   for (const snapshot of savesView.snapshots) {
-    const scope = snapshot.scope === 'tree'
-      ? 'whole tree'
-      : snapshot.scope.replace('container=', '');
+    const legacy = snapshot.scope !== 'tree';
+    const scope = legacy
+      ? `single save — older launcher (${snapshot.scope.replace('container=', '')})`
+      : 'whole tree';
     const meta = `${scope} · ${snapshot.files} files · ${formatBytes(snapshot.bytes)} · ` +
       `${formatTime(snapshot.created)}`;
     const buttons = [];
-    // An invalid snapshot is listed with its reason and cannot be loaded.
-    if (snapshot.valid) buttons.push(detailButton('Load', 'outline', () => loadSnapshot(snapshot)));
+    // An invalid snapshot is listed with its reason and cannot be restored.
+    if (snapshot.valid) buttons.push(detailButton('Restore', 'outline', () => restoreSnapshot(snapshot)));
     savesView.kept.appendChild(savesRow({
-      title: snapshot.name,
+      title: snapshot.title || '(untitled)',
       meta: snapshot.valid ? meta : `${meta} — ${snapshot.why}`,
       error: !snapshot.valid,
       buttons,
@@ -1262,28 +1284,47 @@ function reportSaveResult(result, fallback) {
   });
 }
 
-async function backupContainer(container) {
-  const result = await api.backupSave(container.dir);
-  reportSaveResult(result, `Backed up ${container.name}.`);
+async function backupTree() {
+  const latest = latestActiveSave(savesView.containers);
+  const name = await askBackupName(defaultBackupTitle(latest));
+  if (name === null) return;
+  const result = await api.backupSave(name);
+  reportSaveResult(result, `Backed up the whole saves tree as ${name}.`);
   await loadSaves();
 }
 
-async function deleteAutosave(container) {
+function replacementSummary() {
+  const active = activeSaveContainers(savesView.containers);
+  if (active.length === 0) return 'There are no active saves right now.';
+  const latest = latestActiveSave(savesView.containers);
+  const what = latest
+    ? `; the latest is "${latest.title || latest.slotName || latest.name}" v${latest.version}`
+    : '';
+  return `${active.length} ${active.length === 1 ? 'save is' : 'saves are'} currently active${what}.`;
+}
+
+// The line after a restore is the main process's own: it names the pre-restore copy and the tree
+// the restore replaced.
+async function restoreSnapshot(snapshot) {
+  const title = snapshot.title || '(untitled)';
+  const when = formatTime(snapshot.created) || snapshot.name;
+  const legacy = snapshot.scope !== 'tree';
+  const lead = legacy
+    ? `This restores the older single-save backup "${title}" (${when}); only its save container ` +
+      'is replaced.'
+    : `This replaces all current active saves with "${title}" (${when}).`;
+  const body =
+    `${lead}\n\n` +
+    `Replaced: ${replacementSummary()}\n\n` +
+    `A safety copy of the current saves is kept first in the store as ` +
+    `"${snapshot.name}-prerestore" (a numeric suffix if that name is taken).`;
   const yes = await askConfirm({
-    title: 'Delete the autosave?',
-    body: `The autosave (${container.name}) is removed from the live saves, all its versions. ` +
-      'No copy is kept, and this cannot be undone.',
-    ok: 'Delete',
+    title: 'Replace all current saves?',
+    body,
+    ok: 'Replace all saves',
+    focus: 'cancel',
   });
   if (!yes) return;
-  const result = await api.deleteAutosave();
-  reportSaveResult(result, 'The autosave was deleted.');
-  await loadSaves();
-}
-
-// The line after a load is the main process's own: it names the pre-restore copy the save in that
-// slot was put into, and the tree the restore replaced.
-async function loadSnapshot(snapshot) {
   const result = await api.restoreSave(snapshot.name, snapshot.scope);
   reportSaveResult(result, `Restored ${snapshot.name}.`);
   await loadSaves();
@@ -1295,14 +1336,15 @@ async function loadSnapshot(snapshot) {
 // One question with two answers, for the one action that cannot be undone.
 let confirmAnswer = null;
 
-function askConfirm({ title, body, ok }) {
+function askConfirm({ title, body, ok, focus = 'ok' }) {
   // A second request while a confirmation is open is ignored, so the first await still settles.
   if (confirmAnswer) return Promise.resolve(false);
   el.confirmTitle.textContent = title;
   el.confirmBody.textContent = body;
   el.confirmOk.textContent = ok || 'Continue';
   el.confirm.hidden = false;
-  el.confirmOk.focus();
+  if (focus === 'cancel') el.confirmCancel.focus();
+  else el.confirmOk.focus();
   return new Promise((resolve) => {
     confirmAnswer = resolve;
   });
@@ -1314,6 +1356,51 @@ function answerConfirm(value) {
   confirmAnswer = null;
   el.confirm.hidden = true;
   resolve(value);
+}
+
+// The Backup name modal: opens prefilled, Enter submits, Escape cancels, and an empty or
+// whitespace-only name cannot be submitted.
+let backupAnswer = null;
+
+function syncBackupConfirm() {
+  const empty = el.backupName.value.trim() === '';
+  el.backupConfirm.disabled = empty;
+  if (!empty) el.backupError.hidden = true;
+}
+
+function askBackupName(prefill) {
+  if (backupAnswer) return Promise.resolve(null);
+  el.backupName.value = prefill || '';
+  el.backupError.hidden = true;
+  syncBackupConfirm();
+  el.backupLayer.hidden = false;
+  el.backupName.focus();
+  el.backupName.select();
+  return new Promise((resolve) => {
+    backupAnswer = resolve;
+  });
+}
+
+function submitBackupName() {
+  if (!backupAnswer) return;
+  const name = el.backupName.value.trim();
+  if (!name) {
+    el.backupError.hidden = false;
+    el.backupName.focus();
+    return;
+  }
+  const resolve = backupAnswer;
+  backupAnswer = null;
+  el.backupLayer.hidden = true;
+  resolve(name);
+}
+
+function cancelBackupName() {
+  if (!backupAnswer) return;
+  const resolve = backupAnswer;
+  backupAnswer = null;
+  el.backupLayer.hidden = true;
+  resolve(null);
 }
 
 async function saveSettings(showMessage = true) {
@@ -1387,6 +1474,9 @@ function wire() {
 
   el.confirmOk.addEventListener('click', () => answerConfirm(true));
   el.confirmCancel.addEventListener('click', () => answerConfirm(false));
+  el.backupCancel.addEventListener('click', cancelBackupName);
+  el.backupConfirm.addEventListener('click', submitBackupName);
+  el.backupName.addEventListener('input', syncBackupConfirm);
 
   // A press anywhere else closes an open list first, so the pressed control still gets its click.
   document.addEventListener('pointerdown', (event) => {
@@ -1399,10 +1489,31 @@ function wire() {
   window.addEventListener('blur', () => closePicker());
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !el.confirm.hidden) {
-      event.preventDefault();
-      answerConfirm(false);
-      return;
+    if (!el.confirm.hidden) {
+      // Escape always cancels; Enter confirms only when the confirm button itself has focus,
+      // so the modal's safe default (Cancel focused) still wins on a bare Enter.
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        answerConfirm(false);
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        answerConfirm(document.activeElement === el.confirmOk);
+        return;
+      }
+    }
+    if (!el.backupLayer.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelBackupName();
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submitBackupName();
+        return;
+      }
     }
     if (event.key === 'Escape' && openPicker) {
       event.preventDefault();

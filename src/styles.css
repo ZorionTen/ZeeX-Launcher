@@ -577,6 +577,13 @@ body.maximized .frame {
   color: var(--accent);
 }
 
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .card-accent {
   width: 40px;
   height: 2px;
@@ -1133,6 +1140,33 @@ body.maximized .frame {
   font-size: 12px;
   line-height: 1.55;
   color: var(--muted);
+  white-space: pre-line;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: rgba(4, 10, 16, 0.65);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+
+.modal-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .modal-error {
