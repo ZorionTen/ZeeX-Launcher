@@ -110,10 +110,13 @@ function readRow(raw, notes, seenKeys) {
     notes.push(`duplicate row ${key} - later one hidden`);
     return null;
   }
-  // A row is a select unless it says `toggle`: a checkbox with two values, off (`default`)
-  // and on (`on`). The pair is written back as choices, so unsaved-change tracking, the save
-  // itself and Play's environment all read a toggle row like any other.
-  const type = text(source.type) === 'toggle' ? 'toggle' : 'select';
+  // A row is a select unless it says otherwise. `toggle` is a checkbox with two values, off
+  // (`default`) and on (`on`). `component` is a select whose value the launcher itself acts on:
+  // it names no variable, and the `component` id says which entry to install. Anything else is a
+  // plain select, so the pair is written back as choices and unsaved-change tracking, the save
+  // itself and Play's environment all read every row alike.
+  const namedType = text(source.type);
+  const type = namedType === 'toggle' ? 'toggle' : (namedType === 'component' ? 'component' : 'select');
   const row = {
     key,
     label,
@@ -125,6 +128,16 @@ function readRow(raw, notes, seenKeys) {
     variants: [],
     choices: [],
   };
+  // A component row without an id has nothing to install, so it is dropped like every other
+  // unusable row rather than shown as a select that stores a value nothing reads.
+  if (row.type === 'component') {
+    const component = text(source.component);
+    if (!component) {
+      notes.push(`component row ${key} has no component id - row hidden`);
+      return null;
+    }
+    row.component = component;
+  }
 
   for (const rawVariant of list(source.variants) || []) {
     const variant = readVariant(rawVariant, key, notes);

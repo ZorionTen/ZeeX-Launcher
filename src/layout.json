@@ -101,6 +101,24 @@
               ]
             },
             {
+              "type": "component",
+              "component": "upscaler",
+              "key": "upscaler_accel",
+              "when": { "key": "LARP_UPSCALER", "equals": "dlss" },
+              "label": "Accelerated upscaler",
+              "note": "Faster kernels for the upscaler itself: the same render size and the same picture, at a lower upscaling cost. It adds no pictures between the title's frames and it does not change the resolution — Frame generation and the resolution rows are what do that. RTX 20 or 30 series with driver R580 or newer; elsewhere it does nothing. Installed into zx\\ when Play starts, removed when this is off.",
+              "default": "off",
+              "choices": [
+                { "value": "off", "text": "off (the title's own)" },
+                {
+                  "value": "on",
+                  "text": "on (accelerated kernels)",
+                  "experimental": true,
+                  "experimentalWhy": "A third-party graphics proxy sits around the layer's own Direct3D 12 and replaces the upscaler's kernels. If it cannot start, the game runs unaccelerated; NVIDIA does not support this path."
+                }
+              ]
+            },
+            {
               "key": "LARP_FRAME_GENERATION",
               "label": "Frame generation",
               "note": "Pictures generated between the title's frames: 2x is one generated picture to each title frame, 6x is five. Smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",

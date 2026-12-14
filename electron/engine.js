@@ -7,6 +7,10 @@
 // Every reader this maps is in the engine tree (crates/larp-game/src/settings.rs for the picture
 // rows, apps/larp/src/run.rs and crates/larp-gpu for the diagnostics). A row with no reader here
 // is not offered by layout.json.
+//
+// A `component` row is not one of these: its value stays launcher state, read by component.js,
+// which installs or removes files beside the engine at Play. It is never an environment variable,
+// so the loop below skips its key (upscaler_accel has no LARP_ prefix) and nothing is added here.
 
 const path = require('node:path');
 const { DUMP_DIR } = require('./config');

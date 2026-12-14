@@ -105,6 +105,11 @@ And from the rows (General):
 | `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off, and is the panel's default (the bench launchers' value). |
 | `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Set only while the prompt atlas row is On. |
 
+A **component** row is the one exception: it sets no variable. **Play** installs or removes its
+files beside the engine instead — the list lives in `electron/component.js`, the receipt it writes
+is `<game>\zx\.zeex-upscaler.json`, and a copy that cannot be made is a status line, never a
+failed launch (the game then runs unaccelerated).
+
 The game is started detached, with `windowsHide` **off**: a hidden start
 (`STARTF_USESHOWWINDOW`/`SW_HIDE`) is inherited by the game's own top-level window, which then
 never appears. Detached also keeps the game out of the launcher's process group, so closing the
@@ -162,6 +167,7 @@ The player's page is General:
 | Frame generator | `LARP_FRAME_GENERATOR` | MVFG (the layer's own, default), DLSS (RTX 40 or newer), FSR (its runtime), DittoSR (its ini). |
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
 | Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
+| Accelerated upscaler | — (component) | Faster upscaler kernels at the same render size, installed into `zx\` at Play and removed when off. Off is the default; RTX 20 or 30 series with driver R580 or newer, elsewhere it does nothing. |
 | Button prompts | `LARP_REPLACE_STREAMS` | The enhanced keyboard-and-gamepad atlas, or the game's own icons. |
 
 A choice that may break on a typical card carries a small amber **EXPERIMENTAL** badge, and the
@@ -283,13 +289,21 @@ Schema:
 - `pages[]` — `title`, `subtitle`, optional `subtitles` (a map from console value to subtitle),
   optional `console`, and `sections[]`.
 - `sections[]` — `title`, optional `hint`, and `rows[]`.
-- `rows[]` — `key` (the `LARP_*` variable the row sets, or `console` for the console card),
-  `label`, `note`, `default`, optional `when`, optional `variants`, `choices[]`, and optional
-  `type` (`select`, the default, or `toggle`), `tooltip` and `on`.
+- `rows[]` — `key` (the `LARP_*` variable the row sets, a component row's own launcher key, or
+  `console` for the console card), `label`, `note`, `default`, optional `when`, optional
+  `variants`, `choices[]`, and optional `type` (`select`, the default, `toggle` or `component`),
+  `tooltip` and `on`.
 - `type: "toggle"` — the row is a checkbox instead of a select: `default` is the off value
   (usually `""`, which leaves the variable unset) and `on` is what ticking it stores. Its two
   values become choices (`off`, then `on`), so it saves and launches like every other row.
   A toggle without a distinct `on` is dropped. `tooltip` becomes the row's hover text.
+- `type: "component"` — a select whose value is **launcher state, not a `LARP_*` variable**: the
+  key may be any launcher key (`upscaler_accel`), `component` names the entry in
+  `electron/component.js` (`upscaler`), and **Play** installs that entry's files into `<game>\zx\`
+  when the value is on and removes them when it is off. Its `choices[]` are read like a select's
+  (including `experimental`), a row without a `component` id is dropped, and nothing about it is
+  written to the child's environment. Off is the default so a measured, third-party path is never
+  on by accident.
 - `console` — one radio-style control per page: `key`, `title`, `default`, and `options[]` of
   `{ value, label, detail }`. It becomes the `--console` switch, not an environment variable.
 - `when` — `{ "key": "LARP_…", "equals": "value" }` or `{ "in": ["a", "b"] }`. A row is shown only

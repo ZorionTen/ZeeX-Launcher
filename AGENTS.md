@@ -37,6 +37,10 @@ game with its window hidden, and a missing `latest.yml` broke self-update for a 
 - **Every `LARP_*` name the panel sets must have a reader in the engine tree**
   (`apps/larp/src`, `crates/larp-*`). Check before adding a row; a name that nothing reads
   silently pins nothing. Keep `layout.json` the single source of tabs, rows, labels and choices.
+- **A `component` row sets no variable.** Its value is launcher state, its install list lives in
+  `electron/component.js`, and `saveAndPlay` applies it (install on, removal off) before the
+  launch. A failed install is a status line and **must never block the launch**: the game starts
+  unaccelerated. Nothing there may run before Play — no startup filesystem work.
 - **The engine lives in `<game>\zx\`**, never beside the title: the game ships an old
   `msvcp140.dll` and Windows resolves a DLL from the executable's own folder first.
 - **Never ask the player to run an admin command.** The launcher checks NVIDIA's shader-heap

@@ -30,12 +30,49 @@ test('General is the player page: console, picture rows and the prompt atlas', (
     'LARP_DISPLAY_MODE',
     'LARP_UPSCALER',
     'LARP_UPSCALER_SCALE',
+    'upscaler_accel',
     'LARP_FRAME_GENERATION',
     'LARP_FRAME_GENERATOR',
     'LARP_FRAME_RATE',
     'LARP_SHARPENING',
     'LARP_REPLACE_STREAMS',
   ]);
+});
+
+test('the accelerated upscaler is a component row: off by default, its on choice marked', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const row = layout.allRows([parsed.pages[0]]).find((item) => item.key === 'upscaler_accel');
+  assert.equal(row.type, 'component');
+  assert.equal(row.component, 'upscaler');
+  assert.equal(row.label, 'Accelerated upscaler');
+  assert.equal(row.default, 'off');
+  assert.deepEqual(row.choices.map((choice) => choice.value), ['off', 'on']);
+  const on = row.choices.find((choice) => choice.value === 'on');
+  assert.equal(on.experimental, true);
+  assert.ok(on.experimentalWhy.length > 0);
+  assert.equal(row.choices.find((choice) => choice.value === 'off').experimental, undefined);
+  // It sits directly after the scale row it accelerates.
+  const keysInOrder = keys([parsed.pages[0]]);
+  assert.equal(keysInOrder.indexOf('upscaler_accel'), keysInOrder.indexOf('LARP_UPSCALER_SCALE') + 1);
+  // No upstream project is named anywhere the player can read it.
+  const shown = [row.label, row.note, ...row.choices.map((choice) => `${choice.text} ${choice.experimentalWhy || ''}`)];
+  for (const line of shown) assert.doesNotMatch(line, /optiscaler|dlss-swapper|dlsstweaks|github/i);
+});
+
+test('a component row without a component id is dropped and named', () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{ title: 'X', sections: [{ title: 'S', rows: [
+      {
+        type: 'component',
+        key: 'upscaler_accel',
+        label: 'x',
+        default: 'off',
+        choices: [{ value: 'off' }, { value: 'on' }],
+      },
+    ] }] }],
+  }));
+  assert.deepEqual(parsed.pages[0].sections[0].rows, []);
+  assert.match(parsed.notes.join(' '), /component row upscaler_accel has no component id/);
 });
 
 test('Advanced is diagnostics only', () => {
@@ -147,7 +184,7 @@ test('the output resolution note says what it is and where the console mode and 
   assert.match(resolution.note, /4K and the ultrawide sizes need a card with the video memory/);
 });
 
-test('4K, the ultrawides, FSR and DittoSR are the only marked choices', () => {
+test('4K, the ultrawides, FSR, DittoSR and the accelerated upscaler are the only marked choices', () => {
   const parsed = layout.loadLayout(SHIPPED);
   const rows = layout.allRows(parsed.pages);
   const marked = (key) => rows.find((row) => row.key === key)
@@ -156,8 +193,11 @@ test('4K, the ultrawides, FSR and DittoSR are the only marked choices', () => {
   assert.deepEqual(marked('LARP_RESOLUTION'), ['3840x2160', '3440x1440', '5120x1440']);
   assert.deepEqual(marked('LARP_UPSCALER'), ['fsr']);
   assert.deepEqual(marked('LARP_FRAME_GENERATOR'), ['fsr', 'ditto']);
+  // The component row is marked on its on choice only: off is the title's own path.
+  assert.deepEqual(marked('upscaler_accel'), ['on']);
+  const markedKeys = ['LARP_RESOLUTION', 'LARP_UPSCALER', 'LARP_FRAME_GENERATOR', 'upscaler_accel'];
   for (const row of rows) {
-    if (['LARP_RESOLUTION', 'LARP_UPSCALER', 'LARP_FRAME_GENERATOR'].includes(row.key)) continue;
+    if (markedKeys.includes(row.key)) continue;
     assert.deepEqual(row.choices.filter((choice) => choice.experimental === true), [],
       `${row.key} carries no marked choice`);
   }

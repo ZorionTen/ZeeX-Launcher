@@ -43,13 +43,15 @@ test('only the marked choices of the shipped layout carry a badge', () => {
   assert.deepEqual(rowBadges(row(pages, 'LARP_UPSCALER')).map((badge) => badge.value), ['fsr']);
   assert.deepEqual(rowBadges(row(pages, 'LARP_FRAME_GENERATOR')).map((badge) => badge.value),
     ['fsr', 'ditto']);
+  assert.deepEqual(rowBadges(row(pages, 'upscaler_accel')).map((badge) => badge.value), ['on']);
 
   // Nothing else: the other rows of both pages carry no badge at all.
   const marked = [];
   for (const item of layout.allRows(pages)) {
     if (hasExperimentalChoice(item)) marked.push(item.key);
   }
-  assert.deepEqual(marked, ['LARP_RESOLUTION', 'LARP_UPSCALER', 'LARP_FRAME_GENERATOR']);
+  assert.deepEqual(marked,
+    ['LARP_RESOLUTION', 'LARP_UPSCALER', 'upscaler_accel', 'LARP_FRAME_GENERATOR']);
   // The frame-rate, scale, sharpening, display, prompt and diagnostics rows are all plain.
   for (const key of ['LARP_FRAME_RATE', 'LARP_UPSCALER_SCALE', 'LARP_SHARPENING',
     'LARP_DISPLAY_MODE', 'LARP_REPLACE_STREAMS', 'LARP_SHOWS', 'LARP_LOG']) {

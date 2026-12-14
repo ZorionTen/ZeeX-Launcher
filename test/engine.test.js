@@ -153,6 +153,17 @@ test('the Diagnostics checkbox also sets the engine log filter, and off leaves i
   assert.equal(Object.prototype.hasOwnProperty.call(handSet, 'LARP_LOG'), false);
 });
 
+test('a component row is launcher state: upscaler_accel never reaches the spawn environment', () => {
+  const on = engine.engineEnv({ upscaler_accel: 'on' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(on, 'upscaler_accel'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(on, 'LARP_UPSCALER_ACCEL'), false);
+  // The engine still gets the picture rows beside it, unchanged.
+  const both = engine.engineEnv({ upscaler_accel: 'on', LARP_UPSCALER: 'dlss' },
+    { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(both.LARP_UPSCALER, 'dlss');
+  assert.equal(Object.keys(both).filter((key) => /accel/i.test(key)).length, 0);
+});
+
 test('the console profile defaults to Series X and never comes from a stray value', () => {
   assert.equal(engine.consoleProfile({ console: 'series-s' }), 'series-s');
   assert.equal(engine.consoleProfile({ console: 'series-x' }), 'series-x');

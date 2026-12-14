@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const configStore = require('./config');
+const component = require('./component');
 const { isRowVisible, loadLayout, allRows } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
@@ -529,6 +530,33 @@ async function saveAndPlay(customCommand = null) {
     if (!saved.ok) {
       setStatus(saved.error, true);
       return { ok: false };
+    }
+
+    // A component row is launcher state the engine never sees: Play installs what it names into
+    // zx\ or takes it out again, a handful of copies before the spawn. A failure here is the
+    // status line only - the launch goes on, just without the component. The rows are read from
+    // the layout, so a second component row needs no change here.
+    const now = engineState();
+    const componentRows = visibleRows().filter((row) => row.type === 'component');
+    const pending = componentRows.filter((row) => now[row.key] === 'on' &&
+      component.hasComponent(row.component) &&
+      component.state(gameDir, row.component) !== 'installed');
+    // The copy runs on the main process while the window is already up, and it is a few hundred
+    // megabytes on a slow disk: say what is happening before the first byte moves, so the copy
+    // cannot look like a hang.
+    if (pending.length > 0) {
+      setStatus('Installing the accelerated upscaler…');
+      pushState();
+    }
+    for (const row of componentRows) {
+      const applied = component.sync({
+        gameDir,
+        home: configStore.paths().home,
+        id: row.component,
+        enabled: now[row.key] === 'on',
+      });
+      if (applied.notes.length > 0) setStatus(applied.notes.join(' '));
+      if (applied.error) setStatus(applied.error, true);
     }
     pushState();
 
