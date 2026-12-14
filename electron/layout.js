@@ -256,12 +256,18 @@ function readPage(raw, notes, seenKeys) {
     }
     sections.push({ title: sectionTitle, hint: text(sectionNode.hint) || '', rows });
   }
+  // Which sidebar group the page belongs to: the Save manager stands on its own, everything else
+  // is settings. A page that names nothing is a settings page, so older layouts are unchanged.
+  const group = text(source.group) === 'save' ? 'save' : 'settings';
   return {
     title,
     subtitle: text(source.subtitle) || '',
     subtitles: readSubtitles(source.subtitles),
     // A developer-only page: the panel offers it only while developer mode is on.
     dev: source.dev === true,
+    // The Save manager: the renderer draws its own cards, and it holds no rows.
+    saves: source.saves === true,
+    group,
     console: consoleControl,
     sections,
   };

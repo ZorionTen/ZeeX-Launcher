@@ -172,6 +172,23 @@ test('a custom command replaces the engine line but keeps the same environment',
 });
 
 // ---------------------------------------------------------------------------------------
+// Play's launch guard: what the process query means
+// ---------------------------------------------------------------------------------------
+test('a failed running-process check refuses Play and names the check', () => {
+  const decision = game.launchDecision(null);
+  assert.equal(decision.action, 'refuse');
+  assert.match(decision.message, /running-process check could not be made/);
+});
+
+test('no running game lets Play start', () => {
+  assert.deepEqual(game.launchDecision([]), { action: 'start' });
+});
+
+test('a running game asks to close it and start again', () => {
+  assert.deepEqual(game.launchDecision([101, 102]), { action: 'restart' });
+});
+
+// ---------------------------------------------------------------------------------------
 // Swapping a staged build in, under zx\
 // ---------------------------------------------------------------------------------------
 function dump() {

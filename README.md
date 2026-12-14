@@ -33,6 +33,7 @@ folders are its own and are never moved or written by the launcher:
 | `%LOCALAPPDATA%\darner\game-dir.txt` | launcher | The chosen game folder, shared with other tools. |
 | `%LOCALAPPDATA%\darner\gh-token.txt` | launcher | Optional GitHub token for the engine release check. |
 | `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`) and the prompt atlas (`input_icons_kbm.gfx`). |
+| `%LOCALAPPDATA%\victory\save-safe\` | launcher + `zx-save-safe.sh` | The save store: snapshots of the live saves, `manifest.txt` per snapshot, and the shared `.lock`. |
 | `%LOCALAPPDATA%\larp\` | engine | Its own data, saves, settings and logs. |
 | `%LOCALAPPDATA%\larp\logs\launcher-play.log` | launcher | The engine's stdout and stderr from the last Play, truncated at each launch, with the launcher's own first line (time, command, build, game folder). The log it replaces is kept as `launcher-play-previous.log`. |
 | `<game>\zx\` | engine | `ZX.exe` and the staged updates. |
@@ -69,6 +70,47 @@ the click is the one that launches.
 
 **Play** applies the panel's current rows (saved or not) as the child's environment, so a preset
 can be tried without saving it.
+
+## Save manager
+
+The sidebar's first page is the **Save manager**, with a line under it separating it from the
+settings pages (General, Advanced, Launcher). It reads the live saves when the page opens — never
+during the window's first paint — and draws two cards:
+
+- **Active saves** — one row per container the game is writing
+  (`%LOCALAPPDATA%\larp\data\<title id>\saves\<xuid>\<config>\<container>~<hash>\v<N>`): the title
+  from the container's `ASAV` header, the container name, its newest version, size and time.
+  **Backup** copies that container, and only that container, into the store.
+- **Backed up saves** — one row per snapshot in the store, with its scope, file count, size and
+  time. **Load** puts it back; an invalid snapshot is listed with its reason and has no Load.
+
+Restoring is **in place only**: a container snapshot goes back into the same container directory,
+and a snapshot whose container is no longer in the live tree is refused — the panel never moves a
+save to another slot. A whole-tree snapshot (the shell tool's own) replaces the whole saves root.
+Before anything is replaced, the live copy is snapshotted first (`<name>-prerestore`), so a load
+can itself be undone; the status line names that copy, and names the tree the restore replaced.
+
+The autosave container (`SARC0015`) has **Delete** only, never Backup, behind a dialog that says it
+cannot be undone: its current version directory is removed and no copy is kept.
+
+Every action refuses while the game runs (the title writes its saves as it plays), refuses a
+flattened tree, and refuses a store that is, contains or sits inside the saves root.
+
+### The store
+
+`%LOCALAPPDATA%\victory\save-safe\<UTC stamp>\` — the same store `ZeeX\scripts\zx-save-safe.sh`
+writes, and the two tools read each other's snapshots:
+
+| Path | Meaning |
+| --- | --- |
+| `manifest.txt` | `source:`, `created:`, `files:`, `bytes:`, then one `<sha256>  <relative path>` line per file, sorted. Written last, so a half-written snapshot never appears. |
+| `scope: container=<dir>` | Optional. The snapshot holds that one container: the shell tool refuses to restore it, and the launcher restores it in place only. **No scope line means the whole saves tree.** |
+| `.lock/` | One writer at a time, across both tools: the directory exists while a backup or restore runs, `pid` inside names the holder, and a lock older than ten minutes is stale — it is broken, with a line saying so. |
+
+`restore` verifies the counts **and every hash** before it writes, builds the new tree in a
+dot-named sibling of its target and swaps it in by rename, and puts the old tree back if that
+rename fails. The tree a restore replaced is kept (`restore-old-<stamp>`, in the store or beside
+the saves when the store is on another filesystem) and its exact path is in the status line.
 
 ## What it starts
 
@@ -258,8 +300,8 @@ The Launcher page's **STARTUP** card has a **Developer mode** switch, off by def
 `launcher.json` the moment it is flipped (no restart). It only decides what the panel shows; it
 never changes the engine's files.
 
-- **Off** the sidebar is **General** and **Launcher**, and General carries the player's rows. The
-  custom launch command is hidden too.
+- **Off** the sidebar is **Save manager**, a line, then **General** and **Launcher**, and General
+  carries the player's rows. The custom launch command is hidden too.
 - **On** the **Advanced** page appears (the diagnostics above) with a note that it is for
   support, and the custom launch command appears under **CUSTOM LAUNCH** on the Launcher page.
 
@@ -287,7 +329,11 @@ panel can be adjusted without rebuilding. If no file is beside the exe, the embe
 Schema:
 
 - `pages[]` — `title`, `subtitle`, optional `subtitles` (a map from console value to subtitle),
-  optional `console`, and `sections[]`.
+  optional `console`, optional `group` and `saves`, and `sections[]`.
+- `group` — `"save"` or `"settings"` (the default). The sidebar draws a one-line separator where
+  the group changes, so the Save manager stands alone above the settings pages.
+- `saves: true` — the page is the **Save manager**: the renderer draws its two cards (active saves
+  and backed-up saves) instead of rows, and the page holds no `sections`.
 - `sections[]` — `title`, optional `hint`, and `rows[]`.
 - `rows[]` — `key` (the `LARP_*` variable the row sets, a component row's own launcher key, or
   `console` for the console card), `label`, `note`, `default`, optional `when`, optional

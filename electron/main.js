@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const configStore = require('./config');
@@ -10,6 +11,7 @@ const { isRowVisible, loadLayout, allRows } = require('./layout');
 const updater = require('./updater');
 const game = require('./game');
 const gamePicker = require('./game-pick');
+const saves = require('./saves');
 const { beginCheck, createGpuSetup } = require('./gpu');
 const { afterRendererReady } = require('./startup');
 const selfUpdate = require('./self-update');
@@ -69,6 +71,7 @@ const LAUNCHER_PAGE = {
   title: 'Launcher',
   subtitle: 'Startup behaviour and the folders it uses.',
   launcher: true,
+  group: 'settings',
   sections: [],
 };
 
@@ -435,8 +438,23 @@ function startRunningPoll() {
   if (pollTimer) clearInterval(pollTimer);
   let sawGame = false;
   let emptyTicks = 0;
+  let nullTicks = 0;
   pollTimer = setInterval(() => {
     const pids = game.gameProcesses(gameDir);
+    if (pids === null) {
+      // Consecutive failed checks only: one flaky query must not end the poll, but three in a row
+      // (~6 s) means the check is unavailable and the user has to be told why Play may refuse.
+      nullTicks += 1;
+      if (nullTicks < 3) return;
+      clearInterval(pollTimer);
+      pollTimer = null;
+      // A definite earlier answer that the game was up wins over the missing answer.
+      if (!sawGame) running = false;
+      setStatus('The running-process check could not be made — the game state is unknown.', true);
+      pushState();
+      return;
+    }
+    nullTicks = 0;
     if (pids.length > 0) {
       sawGame = true;
       emptyTicks = 0;
@@ -488,7 +506,12 @@ async function saveAndPlay(customCommand = null) {
     }
 
     const pids = game.gameProcesses(gameDir);
-    if (pids.length > 0) {
+    const decision = game.launchDecision(pids);
+    if (decision.action === 'refuse') {
+      setStatus(decision.message, true);
+      return { ok: false };
+    }
+    if (decision.action === 'restart') {
       const answer = await dialog.showMessageBox(win, {
         type: 'question',
         title: 'ZeeX',
@@ -854,6 +877,35 @@ function createWindow() {
 // ---------------------------------------------------------------------------------------
 // IPC
 // ---------------------------------------------------------------------------------------
+// The live saves and the store, found when the Save manager asks for them — never at startup, so
+// the first paint is unchanged. The saves are larp's: <local>\larp\data\<title id>\saves. The
+// store is the folder `ZeeX\scripts\zx-save-safe.sh` writes.
+function saveRoots() {
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const data = path.join(local, 'larp', 'data');
+  let live = '';
+  try {
+    for (const entry of fs.readdirSync(data, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join(data, entry.name, 'saves');
+      if (fs.existsSync(candidate)) {
+        live = candidate;
+        break;
+      }
+    }
+  } catch (error) {
+    live = '';
+  }
+  return { saves: live, store: path.join(local, 'victory', 'save-safe') };
+}
+
+// A save written while the title runs is a torn one: every save action refuses while it is up.
+// The same helper Play uses decides that, so the two can never disagree; `null` is the "cannot
+// tell" answer, which the save module refuses on too.
+function gameRunning() {
+  return game.gameRunning(gameDir);
+}
+
 function registerIpc() {
   ipcMain.handle('state:get', () => (panelReady ? snapshot() : loadingSnapshot()));
 
@@ -981,6 +1033,65 @@ function registerIpc() {
     });
   });
 
+  // The Save manager's list: read when its page opens, never folded into `state:get`, so nothing
+  // about it can reach the first paint. Both halves are returned even when one refuses; the
+  // refusal is the message, and the page shows it instead of a list.
+  ipcMain.handle('saves:list', () => {
+    const roots = saveRoots();
+    // One process check for both halves: it is the only slow part of the list.
+    const running = gameRunning();
+    const isRunning = () => running;
+    const live = saves.liveSaves({ saves: roots.saves, running: isRunning });
+    const kept = saves.backups({ store: roots.store, running: isRunning });
+    const ok = live.ok && kept.ok;
+    const message = !live.ok ? live.message : kept.message;
+    // A read reports through the cards, not the footer; only a refusal is worth the status line
+    // (it says why there is no list, which is the one thing the cards cannot show).
+    if (!ok) setStatus(message, true);
+    return {
+      ok,
+      message,
+      saves: roots.saves,
+      store: roots.store,
+      containers: live.containers,
+      snapshots: kept.snapshots,
+    };
+  });
+
+  ipcMain.handle('saves:backup', (event, dir) => {
+    const roots = saveRoots();
+    const result = saves.backup({
+      saves: roots.saves,
+      store: roots.store,
+      dir,
+      running: gameRunning,
+    });
+    setStatus(result.message, !result.ok);
+    return result;
+  });
+
+  ipcMain.handle('saves:restore', (event, payload) => {
+    const roots = saveRoots();
+    const request = payload && typeof payload === 'object' ? payload : {};
+    const result = saves.restore({
+      saves: roots.saves,
+      store: roots.store,
+      name: request.name,
+      scope: request.scope,
+      running: gameRunning,
+    });
+    setStatus(result.message, !result.ok);
+    return result;
+  });
+
+  // The autosave is the one container the panel may only delete: no copy is kept.
+  ipcMain.handle('saves:delete-autosave', () => {
+    const roots = saveRoots();
+    const result = saves.deleteAutosave({ saves: roots.saves, running: gameRunning });
+    setStatus(result.message, !result.ok);
+    return result;
+  });
+
   ipcMain.on('window:minimize', () => win && win.minimize());
   ipcMain.on('window:toggle-max', () => {
     if (!win) return;
@@ -1034,14 +1145,15 @@ async function captureShots() {
     return;
   }
 
-  // The Launcher page is the last one: General first, Advanced when it is offered.
+  // The Launcher page is the last one: Save manager, General, Advanced (developer mode only).
+  // General is index 1 now that the Save manager leads the sidebar.
   const launcherIndex = visiblePages().length;
   if (config.developer) {
-    await shoot('dev-advanced', 1);
+    await shoot('dev-advanced', 2);
     await shoot('dev-launcher', launcherIndex);
   } else {
-    await shoot(profile === 'series-s' ? 'general-s' : 'general-x', 0);
-    await shoot('player-general', 0);
+    await shoot(profile === 'series-s' ? 'general-s' : 'general-x', 1);
+    await shoot('player-general', 1);
     await shoot('launcher', launcherIndex);
   }
 

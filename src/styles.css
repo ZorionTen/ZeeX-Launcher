@@ -200,6 +200,14 @@ body.maximized .frame {
   flex: 1;
 }
 
+/* The line between the Save manager and the settings pages. */
+.nav-separator {
+  height: 1px;
+  flex: 0 0 1px;
+  margin: 6px 7px;
+  background: rgba(22, 50, 74, 0.9);
+}
+
 .nav-item {
   position: relative;
   display: flex;
@@ -601,6 +609,25 @@ body.maximized .frame {
   align-items: center;
   gap: 14px;
   padding: 10px 2px 2px;
+}
+
+/* Save manager rows: the container or snapshot name, one mono meta line, and its buttons. The
+   two-class selector beats `.row-note`'s measure, which is written later in this file. */
+.row-note.saves-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  max-width: none;
+}
+
+.row-note.saves-meta.error {
+  font-family: var(--font-ui);
+  color: var(--danger);
+}
+
+.saves-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .card-rows {
@@ -1028,6 +1055,19 @@ body.maximized .frame {
 .btn.ghost:hover {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.05);
+}
+
+/* The one irreversible button on the panel: the autosave's Delete. */
+.btn.danger {
+  border: 1px solid rgba(255, 138, 92, 0.55);
+  background: transparent;
+  color: var(--danger);
+}
+
+.btn.danger:hover {
+  border-color: var(--danger);
+  background: rgba(255, 138, 92, 0.1);
+  color: #ffffff;
 }
 
 /* ------------------------------------------------------------------ modal */

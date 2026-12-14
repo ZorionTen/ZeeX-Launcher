@@ -1,8 +1,16 @@
 {
   "pages": [
     {
+      "title": "Save manager",
+      "subtitle": "The saves on this machine, and the copies kept outside them.",
+      "group": "save",
+      "saves": true,
+      "sections": []
+    },
+    {
       "title": "General",
       "subtitle": "The picture the game is drawn at, and how it moves.",
+      "group": "settings",
       "subtitles": {
         "series-s": "The lighter render profile, matched to a 1080p output.",
         "series-x": "The stock render profile, matched to a 1440p output."
@@ -201,6 +209,7 @@
     {
       "title": "Advanced",
       "dev": true,
+      "group": "settings",
       "subtitle": "Diagnostics for support.",
       "sections": [
         {

@@ -120,39 +120,68 @@ function folderPrefix(gameDir) {
   return `${path.resolve(gameDir).replace(/[\\/]+$/, '')}${path.sep}`.toLowerCase();
 }
 
-// Only ZX.exe processes whose image is inside this game folder: never one elsewhere.
-function gameProcesses(gameDir) {
-  if (process.platform !== 'win32' || !gameDir) return [];
-  const script = "Get-CimInstance Win32_Process -Filter \"Name='ZX.exe'\" | " +
-    'Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress';
+// The shell tool's own process-name rule: numbered deploys (ZX2.exe, ZX3.exe) count too.
+const GAME_PROCESS = /^zx[0-9a-z_-]*\.exe$/i;
+
+function queryGameProcesses() {
+  const script = 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match ' +
+    "'^(?i)zx[0-9a-z_-]*\\.exe$'" +
+    ' } | Select-Object Name,ProcessId,ExecutablePath | ConvertTo-Json -Compress';
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 15000,
+  });
+}
+
+// Only the game's processes whose image is inside this game folder, never one elsewhere. `null`
+// means the query itself failed: the running state is unknown, not "not running".
+function gameProcesses(gameDir, { query = queryGameProcesses, platform = process.platform } = {}) {
+  if (platform !== 'win32' || !gameDir) return [];
   let output;
   try {
-    output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 15000,
-    });
+    output = query();
   } catch (error) {
-    return [];
+    return null;
   }
   if (!output || !output.trim()) return [];
   let parsed;
   try {
     parsed = JSON.parse(output);
   } catch (error) {
-    return [];
+    return null;
   }
   const rows = Array.isArray(parsed) ? parsed : [parsed];
   const prefix = folderPrefix(gameDir);
   const found = [];
   for (const row of rows) {
     if (!row || !row.ProcessId) continue;
+    if (typeof row.Name === 'string' && !GAME_PROCESS.test(row.Name)) continue;
     if (typeof row.ExecutablePath !== 'string') continue;
     if (path.resolve(row.ExecutablePath).toLowerCase().startsWith(prefix)) {
       found.push(Number(row.ProcessId));
     }
   }
   return found;
+}
+
+// true when the game is up, false when it is not, null when the check could not be made.
+function gameRunning(gameDir, options) {
+  const pids = gameProcesses(gameDir, options);
+  return pids === null ? null : pids.length > 0;
+}
+
+// What Play does with the process query: `null` is a failed check and refuses with a reason,
+// an empty list starts, any pid goes to the close-and-restart prompt.
+function launchDecision(pids) {
+  if (pids === null) {
+    return {
+      action: 'refuse',
+      message: 'The running-process check could not be made — not starting another game.',
+    };
+  }
+  if (pids.length > 0) return { action: 'restart' };
+  return { action: 'start' };
 }
 
 function killProcesses(pids) {
@@ -170,10 +199,13 @@ function killProcesses(pids) {
 async function waitForNoGame(gameDir, seconds) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
-    if (gameProcesses(gameDir).length === 0) return true;
+    const pids = gameProcesses(gameDir);
+    if (pids === null) return false;
+    if (pids.length === 0) return true;
     await sleep(250);
   }
-  return gameProcesses(gameDir).length === 0;
+  const pids = gameProcesses(gameDir);
+  return pids !== null && pids.length === 0;
 }
 
 // What is started, without starting it: the test drives this, launchGame runs it.
@@ -316,8 +348,10 @@ function launchGame({ gameDir, engine = {}, customCommand }) {
 module.exports = {
   engineEnv,
   gameProcesses,
+  gameRunning,
   keepPreviousLog,
   killProcesses,
+  launchDecision,
   launchGame,
   launchSpec,
   logHeader,

@@ -14,13 +14,30 @@ test('the shipped layout parses with nothing dropped', () => {
   const parsed = layout.loadLayout(SHIPPED);
   assert.equal(parsed.error, null);
   assert.deepEqual(parsed.notes, []);
-  assert.deepEqual(parsed.pages.map((page) => page.title), ['General', 'Advanced']);
-  assert.equal(parsed.pages[1].dev, true);
+  assert.deepEqual(parsed.pages.map((page) => page.title),
+    ['Save manager', 'General', 'Advanced']);
+  assert.equal(parsed.pages[2].dev, true);
+});
+
+test('the Save manager leads the sidebar as its own group, with no rows', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const saveManager = parsed.pages[0];
+  assert.equal(saveManager.saves, true);
+  assert.equal(saveManager.group, 'save');
+  assert.deepEqual(saveManager.sections, []);
+  assert.equal(saveManager.dev, false);
+  // Every other page is settings, which is what the separator is drawn from.
+  assert.equal(parsed.pages[1].group, 'settings');
+  assert.equal(parsed.pages[2].group, 'settings');
+  // A page that names no group is a settings page, so older layouts are unchanged.
+  const plain = layout.parseLayout(JSON.stringify({ pages: [{ title: 'X' }] }));
+  assert.equal(plain.pages[0].group, 'settings');
+  assert.equal(plain.pages[0].saves, false);
 });
 
 test('General is the player page: console, picture rows and the prompt atlas', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const general = parsed.pages[0];
+  const general = parsed.pages[1];
   assert.equal(general.console.key, 'console');
   assert.equal(general.console.default, 'series-s');
   assert.deepEqual(general.console.options.map((option) => option.value), ['series-s', 'series-x']);
@@ -41,7 +58,7 @@ test('General is the player page: console, picture rows and the prompt atlas', (
 
 test('the accelerated upscaler is a component row: off by default, its on choice marked', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[0]]).find((item) => item.key === 'upscaler_accel');
+  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'upscaler_accel');
   assert.equal(row.type, 'component');
   assert.equal(row.component, 'upscaler');
   assert.equal(row.label, 'Accelerated upscaler');
@@ -52,7 +69,7 @@ test('the accelerated upscaler is a component row: off by default, its on choice
   assert.ok(on.experimentalWhy.length > 0);
   assert.equal(row.choices.find((choice) => choice.value === 'off').experimental, undefined);
   // It sits directly after the scale row it accelerates.
-  const keysInOrder = keys([parsed.pages[0]]);
+  const keysInOrder = keys([parsed.pages[1]]);
   assert.equal(keysInOrder.indexOf('upscaler_accel'), keysInOrder.indexOf('LARP_UPSCALER_SCALE') + 1);
   // No upstream project is named anywhere the player can read it.
   const shown = [row.label, row.note, ...row.choices.map((choice) => `${choice.text} ${choice.experimentalWhy || ''}`)];
@@ -77,7 +94,7 @@ test('a component row without a component id is dropped and named', () => {
 
 test('Advanced is diagnostics only', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  assert.deepEqual(keys([parsed.pages[1]]), [
+  assert.deepEqual(keys([parsed.pages[2]]), [
     'LARP_LOG',
     'LARP_PERF_OVERLAY',
     'LARP_SHADER_SAVE',
@@ -90,7 +107,7 @@ test('Advanced is diagnostics only', () => {
 
 test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says what it does', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_SHOWS');
+  const row = layout.allRows([parsed.pages[2]]).find((item) => item.key === 'LARP_SHOWS');
   assert.equal(row.type, 'toggle');
   assert.equal(row.label, 'Diagnostics');
   assert.equal(row.default, '');
@@ -155,7 +172,7 @@ test('the display row defaults to borderless and offers only the two distinct mo
 
 test('the console mode describes the render profile the title picks, not an output size', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const general = parsed.pages[0];
+  const general = parsed.pages[1];
   const [s, x] = general.console.options;
   assert.equal(s.label, 'Series S');
   assert.equal(s.detail,

@@ -12,6 +12,8 @@ import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
 const api = window.zeex;
 
 const icons = {
+  saves:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11z"/><path d="M2.5 6.5h11M5.5 9.5h3.5"/></svg>',
   general:
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h5M10.5 4h3M2.5 8h3M8.5 8h5M2.5 12h6.5M12 12h1.5"/><circle cx="9" cy="4" r="1.6"/><circle cx="7" cy="8" r="1.6"/><circle cx="10.5" cy="12" r="1.6"/></svg>',
   advanced:
@@ -45,6 +47,11 @@ const el = {
   modalCancel: document.getElementById('modalCancel'),
   modalDiscard: document.getElementById('modalDiscard'),
   modalSave: document.getElementById('modalSave'),
+  confirm: document.getElementById('confirmLayer'),
+  confirmTitle: document.getElementById('confirmTitle'),
+  confirmBody: document.getElementById('confirmBody'),
+  confirmOk: document.getElementById('confirmOk'),
+  confirmCancel: document.getElementById('confirmCancel'),
 };
 
 let state = null;
@@ -213,9 +220,29 @@ async function chooseGame() {
 // ---------------------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------------------
+// The Save manager stands alone at the top of the sidebar; every other page is settings. The
+// one-line separator is drawn where the group changes, so adding a settings page needs nothing
+// here.
+function pageIcon(page) {
+  if (page.launcher) return icons.launcher;
+  if (page.saves) return icons.saves;
+  return page.dev ? icons.advanced : icons.general;
+}
+
+function navSeparator() {
+  const line = document.createElement('div');
+  line.className = 'nav-separator';
+  line.setAttribute('role', 'presentation');
+  return line;
+}
+
 function renderNav() {
   el.nav.textContent = '';
+  let lastGroup = null;
   state.pages.forEach((page, index) => {
+    const group = page.group || 'settings';
+    if (lastGroup !== null && group !== lastGroup) el.nav.appendChild(navSeparator());
+    lastGroup = group;
     if (page.launcher) {
       const spacer = document.createElement('div');
       spacer.className = 'nav-spacer';
@@ -225,7 +252,7 @@ function renderNav() {
     button.type = 'button';
     button.className = 'nav-item';
     button.dataset.index = String(index);
-    button.innerHTML = page.launcher ? icons.launcher : index === 0 ? icons.general : icons.advanced;
+    button.innerHTML = pageIcon(page);
     const label = document.createElement('span');
     label.className = 'nav-label';
     label.textContent = page.title;
@@ -235,6 +262,7 @@ function renderNav() {
     el.nav.appendChild(button);
   });
   if (!state.pages.some((page) => page.launcher)) {
+    if (lastGroup !== null && lastGroup !== 'settings') el.nav.appendChild(navSeparator());
     const spacer = document.createElement('div');
     spacer.className = 'nav-spacer';
     el.nav.appendChild(spacer);
@@ -327,6 +355,7 @@ function renderPage() {
   if (banner) el.content.appendChild(banner);
   if (page.dev) el.content.appendChild(devBanner());
   if (page.launcher) renderLauncherPage();
+  else if (page.saves) renderSavesPage();
   else {
     if (page.console) el.content.appendChild(consoleBlock(page));
     renderSettingsPage(page);
@@ -879,7 +908,15 @@ function detailButton(label, style, onClick) {
   button.type = 'button';
   button.className = `btn compact ${style}`;
   button.textContent = label;
-  button.addEventListener('click', onClick);
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await onClick();
+    } finally {
+      button.disabled = false;
+    }
+  });
   return button;
 }
 
@@ -1038,8 +1075,243 @@ function renderLinks() {
 }
 
 // ---------------------------------------------------------------------------------------
+// Save manager page
+// ---------------------------------------------------------------------------------------
+// The list is read when this page is drawn and after every action. It is never part of the state
+// snapshot: nothing here can reach the window's first paint.
+const savesView = {
+  request: 0,
+  loading: true,
+  loaded: false,
+  error: '',
+  containers: [],
+  snapshots: [],
+  saves: '',
+  store: '',
+  active: null,
+  kept: null,
+};
+// The first read waits for the window's first frame: the saves folder is disk work, and nothing
+// about it may stand between the process and the paint.
+let firstPaintDone = false;
+let savesPending = false;
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
+}
+
+// A snapshot's `created` is the store's own UTC stamp (YYYYMMDDTHHMMZ); a live save's time is an
+// ISO string from its directory.
+function formatTime(value) {
+  if (!value) return '';
+  const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(value);
+  if (stamp) return `${stamp[1]}-${stamp[2]}-${stamp[3]} ${stamp[4]}:${stamp[5]}Z`;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return value;
+  const pad = (part) => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
+    `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+function savesMeta(text, error = false) {
+  const note = document.createElement('div');
+  note.className = error ? 'row-note saves-meta error' : 'row-note saves-meta';
+  note.textContent = text;
+  return note;
+}
+
+// One save or one snapshot: what it is on the left, its name and numbers under it, its buttons on
+// the right. The same `.row` the settings cards use.
+function savesRow({ title, meta, error = false, buttons = [] }) {
+  const element = document.createElement('div');
+  element.className = 'row';
+  const text = document.createElement('div');
+  text.className = 'row-text';
+  const label = document.createElement('div');
+  label.className = 'row-label';
+  label.textContent = title;
+  text.appendChild(label);
+  if (meta) text.appendChild(savesMeta(meta, error));
+  element.appendChild(text);
+  const control = document.createElement('div');
+  control.className = 'row-control';
+  if (buttons.length > 0) {
+    const box = document.createElement('div');
+    box.className = 'saves-actions';
+    for (const button of buttons) box.appendChild(button);
+    control.appendChild(box);
+  }
+  element.appendChild(control);
+  return element;
+}
+
+function renderSavesPage() {
+  const active = card('ACTIVE SAVES',
+    'The saves the game is writing now, one row per container. A backup copies one container out ' +
+    'of the live tree; the autosave can only be deleted.');
+  const kept = card('BACKED UP SAVES',
+    'Copies kept outside the live saves. Load puts one back in the slot it came from, and the ' +
+    'save that is there is backed up first.');
+  savesView.active = active.rowsBox;
+  savesView.kept = kept.rowsBox;
+  el.content.appendChild(active.section);
+  el.content.appendChild(kept.section);
+  renderSavesLists();
+  if (firstPaintDone) loadSaves();
+  else savesPending = true;
+}
+
+function renderSavesLists() {
+  if (!savesView.active || !savesView.kept) return;
+  savesView.active.textContent = '';
+  savesView.kept.textContent = '';
+  if (savesView.loading && !savesView.loaded) {
+    savesView.active.appendChild(savesMeta('Reading the saves…'));
+    savesView.kept.appendChild(savesMeta('Reading the store…'));
+    return;
+  }
+  if (savesView.error) {
+    savesView.active.appendChild(savesMeta(savesView.error, true));
+    savesView.kept.appendChild(savesMeta(savesView.error, true));
+    return;
+  }
+
+  if (savesView.containers.length === 0) {
+    savesView.active.appendChild(savesMeta('There are no saves in the live tree yet.'));
+  }
+  for (const container of savesView.containers) {
+    const meta = `${container.name} · v${container.version} · ${formatBytes(container.bytes)} · ` +
+      `${formatTime(container.modified)}`;
+    const buttons = [];
+    if (container.kind === 'autosave') {
+      // The one container with no Backup: only Delete, and only after the dialog says so.
+      buttons.push(detailButton('Delete', 'danger', () => deleteAutosave(container)));
+    } else {
+      buttons.push(detailButton('Backup', 'outline', () => backupContainer(container)));
+    }
+    savesView.active.appendChild(savesRow({
+      title: container.title || container.name,
+      meta,
+      buttons,
+    }));
+  }
+
+  if (savesView.snapshots.length === 0) {
+    savesView.kept.appendChild(savesMeta('Nothing has been backed up yet.'));
+  }
+  for (const snapshot of savesView.snapshots) {
+    const scope = snapshot.scope === 'tree'
+      ? 'whole tree'
+      : snapshot.scope.replace('container=', '');
+    const meta = `${scope} · ${snapshot.files} files · ${formatBytes(snapshot.bytes)} · ` +
+      `${formatTime(snapshot.created)}`;
+    const buttons = [];
+    // An invalid snapshot is listed with its reason and cannot be loaded.
+    if (snapshot.valid) buttons.push(detailButton('Load', 'outline', () => loadSnapshot(snapshot)));
+    savesView.kept.appendChild(savesRow({
+      title: snapshot.name,
+      meta: snapshot.valid ? meta : `${meta} — ${snapshot.why}`,
+      error: !snapshot.valid,
+      buttons,
+    }));
+  }
+}
+
+async function loadSaves() {
+  savesPending = false;
+  const request = savesView.request + 1;
+  savesView.request = request;
+  savesView.loading = true;
+  renderSavesLists();
+  let result = null;
+  try {
+    result = await api.listSaves();
+  } catch (error) {
+    result = { ok: false, message: 'Could not read the saves.' };
+  }
+  // A later refresh has already been asked for: its answer is the one that counts.
+  if (request !== savesView.request) return;
+  savesView.loading = false;
+  savesView.loaded = true;
+  if (!result || !result.ok) {
+    savesView.error = (result && result.message) || 'Could not read the saves.';
+    savesView.containers = [];
+    savesView.snapshots = [];
+  } else {
+    savesView.error = '';
+    savesView.containers = result.containers || [];
+    savesView.snapshots = result.snapshots || [];
+    savesView.saves = result.saves || '';
+    savesView.store = result.store || '';
+  }
+  renderSavesLists();
+}
+
+function reportSaveResult(result, fallback) {
+  const ok = !!(result && result.ok);
+  setStatus({
+    text: (result && result.message) || (ok ? fallback : 'That did not work.'),
+    error: !ok,
+  });
+}
+
+async function backupContainer(container) {
+  const result = await api.backupSave(container.dir);
+  reportSaveResult(result, `Backed up ${container.name}.`);
+  await loadSaves();
+}
+
+async function deleteAutosave(container) {
+  const yes = await askConfirm({
+    title: 'Delete the autosave?',
+    body: `The autosave (${container.name}) is removed from the live saves, all its versions. ` +
+      'No copy is kept, and this cannot be undone.',
+    ok: 'Delete',
+  });
+  if (!yes) return;
+  const result = await api.deleteAutosave();
+  reportSaveResult(result, 'The autosave was deleted.');
+  await loadSaves();
+}
+
+// The line after a load is the main process's own: it names the pre-restore copy the save in that
+// slot was put into, and the tree the restore replaced.
+async function loadSnapshot(snapshot) {
+  const result = await api.restoreSave(snapshot.name, snapshot.scope);
+  reportSaveResult(result, `Restored ${snapshot.name}.`);
+  await loadSaves();
+}
+
+// ---------------------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------------------
+// One question with two answers, for the one action that cannot be undone.
+let confirmAnswer = null;
+
+function askConfirm({ title, body, ok }) {
+  // A second request while a confirmation is open is ignored, so the first await still settles.
+  if (confirmAnswer) return Promise.resolve(false);
+  el.confirmTitle.textContent = title;
+  el.confirmBody.textContent = body;
+  el.confirmOk.textContent = ok || 'Continue';
+  el.confirm.hidden = false;
+  el.confirmOk.focus();
+  return new Promise((resolve) => {
+    confirmAnswer = resolve;
+  });
+}
+
+function answerConfirm(value) {
+  if (!confirmAnswer) return;
+  const resolve = confirmAnswer;
+  confirmAnswer = null;
+  el.confirm.hidden = true;
+  resolve(value);
+}
+
 async function saveSettings(showMessage = true) {
   const result = await api.save();
   if (result && result.ok) {
@@ -1109,6 +1381,9 @@ function wire() {
   el.modalDiscard.addEventListener('click', () => decideClose('discard'));
   el.modalSave.addEventListener('click', () => decideClose('save'));
 
+  el.confirmOk.addEventListener('click', () => answerConfirm(true));
+  el.confirmCancel.addEventListener('click', () => answerConfirm(false));
+
   // A press anywhere else closes an open list first, so the pressed control still gets its click.
   document.addEventListener('pointerdown', (event) => {
     if (!openPicker) return;
@@ -1120,6 +1395,11 @@ function wire() {
   window.addEventListener('blur', () => closePicker());
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !el.confirm.hidden) {
+      event.preventDefault();
+      answerConfirm(false);
+      return;
+    }
     if (event.key === 'Escape' && openPicker) {
       event.preventDefault();
       closePicker();
@@ -1220,9 +1500,12 @@ async function boot() {
     return true;
   };
   api.ready();
-  // One mark for the startup report: the frame the panel is first really on the screen.
+  // One mark for the startup report: the frame the panel is first really on the screen. The Save
+  // manager's first read starts from here, never before it.
   requestAnimationFrame(() => {
     api.firstPaint(Math.round(performance.timeOrigin + performance.now()));
+    firstPaintDone = true;
+    if (savesPending) loadSaves();
   });
 }
 
