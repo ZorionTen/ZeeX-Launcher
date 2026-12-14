@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-13T12:42:21Z",
+  "updated": "2026-12-14T13:02:54Z",
   "rig": "RTX 3060 12 GB · Ryzen 7 9700X · 32 GB @ 5200",
   "method": "Fixed route (Home → across the ocean and back), 2 laps, gameplay ticks only, medians from the 5 s frame lines.",
   "sceneNote": "Scene 360p → 720p on 2026-12-06; rows are not comparable across it.",
@@ -214,6 +214,27 @@
       "copyback_ms": 0.1,
       "gpu_ms": 0.0,
       "note": "4-day upstream sync: BCPack AVX2 decode, dstorage lengths, prompt live switching"
+    },
+    {
+      "date": "2026-12-14",
+      "build": "2026.12.14.01",
+      "label": "45.9 fps",
+      "config": "Series S, 1080p, DLSS quality, 30 cap, FG off",
+      "scene": "720p",
+      "fps": 21.7,
+      "max_fps": 27.5,
+      "low1_fps": 17.6,
+      "low01_fps": null,
+      "median_ms": 46.0,
+      "p90_ms": 51.6,
+      "p99_ms": 56.8,
+      "draws": 7217,
+      "prep_ms": 5.6,
+      "copies_ms": 0.1,
+      "copies_mb": 0.3,
+      "copyback_ms": 0.1,
+      "gpu_ms": 0.1,
+      "note": "staged views retired when their object is invalidated (the destroyed-descriptor fix); parity with the review-pass build, not a gain"
     }
   ],
   "changes": [
@@ -236,6 +257,11 @@
       "date": "2026-12-08",
       "change": "promotion cleaned (no skip list, fullscreen, GPU profile)",
       "effect": "holds at 59.4 ms; missing textures gone with the skip list"
+    },
+    {
+      "date": "2026-12-14",
+      "change": "descriptor lifetime",
+      "effect": "0 reports, frame time unchanged"
     }
   ]
 }
