@@ -1123,6 +1123,17 @@ async function captureShots() {
   const shoot = async (name, index) => {
     await win.webContents.executeJavaScript('window.__zeexRefresh()');
     await win.webContents.executeJavaScript(`window.__zeexShowPage(${index})`);
+    // The Save manager reads the save tree after it is shown; wait for that read to finish
+    // so the shot carries the list instead of its "Reading…" line.
+    if (name === 'save-manager') {
+      const until = Date.now() + 3000;
+      while (Date.now() < until) {
+        const reading = await win.webContents.executeJavaScript(
+          "document.body.innerText.includes('Reading the saves')");
+        if (!reading) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, 350));
     const image = await win.webContents.capturePage();
     fs.writeFileSync(path.join(folder, `${name}.png`), image.toPNG());
@@ -1138,7 +1149,8 @@ async function captureShots() {
   }
 
   // The Launcher page is the last one: Save manager, General, Advanced (developer mode only).
-  // General is index 1 now that the Save manager leads the sidebar.
+  // General is index 1 now that the Save manager leads the sidebar; Save manager is 0.
+  await shoot('save-manager', 0);
   const launcherIndex = visiblePages().length;
   if (config.developer) {
     await shoot('dev-advanced', 2);

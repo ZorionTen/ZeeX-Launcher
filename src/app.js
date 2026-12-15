@@ -1147,14 +1147,21 @@ function savesMeta(text, error = false) {
 
 // One save or one snapshot: what it is on the left, its name and numbers under it, its buttons on
 // the right. The same `.row` the settings cards use.
-function savesRow({ title, meta, error = false, buttons = [] }) {
+function savesRow({ title, lead = '', meta, error = false, buttons = [] }) {
   const element = document.createElement('div');
   element.className = 'row';
   const text = document.createElement('div');
   text.className = 'row-text';
   const label = document.createElement('div');
   label.className = 'row-label';
-  label.textContent = title;
+  // The completion figure leads the line in the accent colour so a save's progress reads first.
+  if (lead) {
+    const badge = document.createElement('span');
+    badge.className = 'save-lead';
+    badge.textContent = lead;
+    label.appendChild(badge);
+  }
+  label.appendChild(document.createTextNode(title));
   text.appendChild(label);
   if (meta) text.appendChild(savesMeta(meta, error));
   element.appendChild(text);
@@ -1217,8 +1224,9 @@ function renderSavesLists() {
       ? `slot ${container.slotNumber}`
       : 'slot —';
     const meta = `${container.slotName || container.name} · ${slotNumber} · v${container.version} · ` +
-      `${completion} · ${savedAt} · ${formatBytes(container.bytes)}`;
+      `${savedAt} · ${formatBytes(container.bytes)}`;
     savesView.active.appendChild(savesRow({
+      lead: completion,
       title: container.title || container.name,
       meta,
     }));

@@ -643,6 +643,13 @@ body.maximized .frame {
   color: var(--danger);
 }
 
+.save-lead {
+  color: var(--accent);
+  font-weight: 600;
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
 .saves-actions {
   display: flex;
   align-items: center;
