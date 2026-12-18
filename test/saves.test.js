@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 
 const saves = require('../electron/saves');
 const game = require('../electron/game');
@@ -623,6 +623,379 @@ test('the store lock is a shared directory: a second writer refuses, a stale one
   assert.equal(fs.existsSync(path.join(box.store, '.lock')), false, 'the lock is released after the write');
 });
 
+test('a legacy file lock at .lock is broken at once and the action succeeds', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(box.store, { recursive: true });
+  fs.writeFileSync(lock, '');
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+
+  const result = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(result.ok, true, result.message);
+  assert.match(result.message, /legacy/);
+  assert.match(result.message, /was broken/);
+  assert.equal(fs.existsSync(lock), false, 'the legacy lock is gone and the new lock was released');
+  assert.ok(fs.existsSync(path.join(box.store, result.name, 'manifest.txt')));
+});
+
+test('a directory lock with no pid and an old mtime is still broken as stale', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(lock, { recursive: true });
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+
+  const result = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(result.ok, true, result.message);
+  assert.match(result.message, /stale/);
+  assert.match(result.message, /was broken/);
+  assert.equal(fs.existsSync(lock), false, 'the lock is released after the write');
+});
+
+test('a fresh directory lock with a pid refuses and names the pid', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'pid'), '424242\n');
+
+  const refused = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /\.lock is held/);
+  assert.match(refused.message, /pid 424242/);
+});
+
+test('a stale directory lock held by a live pid is not broken and refuses naming the pid', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    const lock = path.join(box.store, '.lock');
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(path.join(lock, 'pid'), `${child.pid}\n`);
+    const old = new Date(Date.now() - 20 * 60 * 1000);
+    fs.utimesSync(lock, old, old);
+
+    const refused = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+    assert.equal(refused.ok, false);
+    assert.match(refused.message, /\.lock is held/);
+    assert.match(refused.message, new RegExp(`pid ${child.pid}\\b`));
+    assert.equal(fs.existsSync(lock), true, 'the live lock is left alone');
+    assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim(), String(child.pid));
+  } finally {
+    child.kill();
+  }
+});
+
+test('a symlink at .lock is removed as a link and its target directory keeps its files', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const outside = path.join(box.root, 'outside-lock');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'precious');
+  fs.mkdirSync(box.store, { recursive: true });
+  const lock = path.join(box.store, '.lock');
+  fs.symlinkSync(outside, lock, 'dir');
+
+  const result = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(result.ok, true, result.message);
+  assert.match(result.message, /legacy/);
+  assert.equal(fs.lstatSync(outside).isDirectory(), true, 'the target directory still exists');
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'precious');
+  assert.deepEqual(fs.readdirSync(outside), ['keep.txt']);
+  assert.equal(fs.existsSync(lock), false, 'the symlink and the new lock are gone');
+});
+
+test('a fresh lock is not broken by another writer', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'pid'), '515151\n');
+
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'A Life' });
+  assert.equal(first.ok, false);
+  assert.equal(fs.existsSync(lock), true, 'the fresh lock directory is left alone');
+  assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim(), '515151');
+
+  const second = saves.deleteBackup({ store: box.store, name: '20260101T0001Z' });
+  assert.equal(second.ok, false);
+  assert.equal(fs.existsSync(lock), true, 'still not broken by a second attempt');
+  assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim(), '515151');
+});
+
+test('deleteBackup removes only the named snapshot and leaves the live saves and the rest alone', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  const liveBefore = tree(box.saves);
+  const first = stageSnapshot(box, '20260101T0001Z', box.saves, { title: 'First' });
+  const second = stageSnapshot(box, '20260102T0002Z', box.saves, { title: 'Second' });
+
+  const result = saves.deleteBackup({ store: box.store, name: '20260101T0001Z' });
+  assert.equal(result.ok, true, result.message);
+  assert.match(result.message, /Deleted the snapshot 20260101T0001Z/);
+  assert.equal(fs.existsSync(first), false, 'the named snapshot is gone');
+  assert.equal(fs.existsSync(second), true, 'the other snapshot is untouched');
+  assert.deepEqual(tree(box.saves), liveBefore, 'the live saves are untouched');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false, 'the lock is released');
+});
+
+test('deleteBackup refuses traversal names, paths and unknown snapshots', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const dir = stageSnapshot(box, '20260101T0001Z', box.saves);
+  const names = [
+    '../20260101T0001Z',
+    'sub/20260101T0001Z',
+    'sub\\20260101T0001Z',
+    '..',
+    '.',
+    '/etc',
+    path.join(box.store, '20260101T0001Z'),
+    '',
+  ];
+  for (const name of names) {
+    const result = saves.deleteBackup({ store: box.store, name });
+    assert.equal(result.ok, false, `refuses ${JSON.stringify(name)}`);
+  }
+  const unknown = saves.deleteBackup({ store: box.store, name: '20200101T0000Z' });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.message, /no snapshot called/);
+  assert.equal(fs.existsSync(dir), true, 'the snapshot survived every refusal');
+});
+
+test('deleteBackup refuses while the store lock is held', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const dir = stageSnapshot(box, '20260101T0001Z', box.saves);
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'pid'), '999999\n');
+
+  const refused = saves.deleteBackup({ store: box.store, name: '20260101T0001Z' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /\.lock is held/);
+  assert.match(refused.message, /pid 999999/);
+  assert.equal(fs.existsSync(dir), true);
+  assert.equal(fs.existsSync(lock), true, 'the held lock is left alone');
+});
+
+test('deleteBackup refuses a folder that does not look like a snapshot', () => {
+  const box = sandbox();
+  const stray = path.join(box.store, 'not-a-snapshot');
+  fs.mkdirSync(stray, { recursive: true });
+  fs.writeFileSync(path.join(stray, 'keep.txt'), 'x');
+
+  const result = saves.deleteBackup({ store: box.store, name: 'not-a-snapshot' });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /does not look like a save snapshot/);
+  assert.equal(fs.existsSync(path.join(stray, 'keep.txt')), true, 'the stray folder is untouched');
+});
+
+test('renameBackup rewrites only the title line and leaves hashes and data files byte-identical', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z';
+  const dir = stageSnapshot(box, name, box.saves, { title: 'First' });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const manifestBefore = fs.readFileSync(manifestPath, 'utf8');
+  const filesBefore = tree(dir);
+  delete filesBefore['manifest.txt'];
+
+  const result = saves.renameBackup({ store: box.store, name, title: '  A  new\nname  ' });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.title, 'A new name');
+  assert.match(result.message, /Renamed the snapshot 20260101T0001Z/);
+  const manifestAfter = fs.readFileSync(manifestPath, 'utf8');
+  const withoutTitle = (text) => text.split('\n').filter((line) => !line.startsWith('title: ')).join('\n');
+  assert.equal(withoutTitle(manifestAfter), withoutTitle(manifestBefore),
+    'the whole manifest minus the title line is unchanged');
+  assert.match(manifestAfter, /^title: A new name$/m);
+  const filesAfter = tree(dir);
+  delete filesAfter['manifest.txt'];
+  assert.deepEqual(filesAfter, filesBefore, 'every data file is byte-identical');
+  assert.equal(saves.verifySnapshot(dir, { hashes: true }).ok, true);
+  const listed = saves.backups({ store: box.store });
+  assert.equal(listed.snapshots[0].title, 'A new name');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false, 'the lock is released');
+});
+
+test('renameBackup adds a title line after bytes when the manifest had none', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const scope = `container=${MANUAL}`;
+  const dir = stageSnapshot(box, '20260101T0001Z', box.saves, { scope });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  assert.doesNotMatch(before, /^title: /m);
+  const filesBefore = tree(dir);
+  delete filesBefore['manifest.txt'];
+
+  const result = saves.renameBackup({ store: box.store, name: '20260101T0001Z', title: 'Named later' });
+  assert.equal(result.ok, true, result.message);
+  const after = fs.readFileSync(manifestPath, 'utf8');
+  const afterLines = after.split('\n');
+  const beforeLines = before.split('\n');
+  const titleAt = afterLines.findIndex((line) => line.startsWith('title: '));
+  assert.equal(titleAt, 4, 'the title line sits right after bytes:');
+  assert.equal(afterLines[titleAt], 'title: Named later');
+  assert.equal(afterLines[3].startsWith('bytes: '), true);
+  assert.equal(afterLines[titleAt + 1], `scope: ${scope}`);
+  assert.deepEqual(
+    [...afterLines.slice(0, titleAt), ...afterLines.slice(titleAt + 1)],
+    beforeLines,
+    'every other line is unchanged',
+  );
+  const filesAfter = tree(dir);
+  delete filesAfter['manifest.txt'];
+  assert.deepEqual(filesAfter, filesBefore, 'every data file is byte-identical');
+});
+
+test('renameBackup refuses an empty or whitespace title', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const dir = stageSnapshot(box, '20260101T0001Z', box.saves, { title: 'Keep me' });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  for (const title of ['', '   ', '\n\t', ' \u0007 ']) {
+    const result = saves.renameBackup({ store: box.store, name: '20260101T0001Z', title });
+    assert.equal(result.ok, false, `refuses ${JSON.stringify(title)}`);
+    assert.match(result.message, /name/i);
+    assert.equal(fs.readFileSync(manifestPath, 'utf8'), before);
+  }
+  const missing = saves.renameBackup({ store: box.store, name: '20260101T0001Z' });
+  assert.equal(missing.ok, false);
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false);
+});
+
+test('renameBackup refuses a snapshot whose manifest is missing its bytes: header', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z';
+  const dir = stageSnapshot(box, name, box.saves, { title: 'Keep me' });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  const stripped = before.split('\n').filter((line) => !line.startsWith('bytes: ')).join('\n');
+  assert.notEqual(stripped, before);
+  fs.writeFileSync(manifestPath, stripped, 'utf8');
+  const filesBefore = tree(dir);
+
+  const result = saves.renameBackup({ store: box.store, name, title: 'New' });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /not a usable snapshot/);
+  assert.match(result.message, /bytes/);
+  assert.equal(fs.readFileSync(manifestPath, 'utf8'), stripped, 'the manifest is unchanged');
+  assert.deepEqual(tree(dir), filesBefore, 'the whole snapshot is unchanged');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false, 'the lock is released');
+});
+
+test('rename then delete of the same snapshot succeeds and leaves no trace', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z';
+  stageSnapshot(box, name, box.saves, { title: 'First' });
+
+  const renamed = saves.renameBackup({ store: box.store, name, title: 'Renamed' });
+  assert.equal(renamed.ok, true, renamed.message);
+  assert.equal(renamed.title, 'Renamed');
+  const deleted = saves.deleteBackup({ store: box.store, name });
+  assert.equal(deleted.ok, true, deleted.message);
+
+  const listed = saves.backups({ store: box.store });
+  assert.equal(listed.ok, true, listed.message);
+  assert.deepEqual(listed.snapshots, []);
+  assert.deepEqual(fs.readdirSync(box.store), [], 'no snapshot directory or lock is left behind');
+});
+
+test('renameBackup refuses traversal names, paths and unknown snapshots', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z';
+  const dir = stageSnapshot(box, name, box.saves, { title: 'Keep me' });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  const names = [
+    `../${name}`,
+    `sub/${name}`,
+    `sub\\${name}`,
+    '..',
+    '.',
+    '/etc',
+    path.join(box.store, name),
+    '',
+  ];
+  for (const bad of names) {
+    const result = saves.renameBackup({ store: box.store, name: bad, title: 'New' });
+    assert.equal(result.ok, false, `refuses ${JSON.stringify(bad)}`);
+  }
+  const unknown = saves.renameBackup({ store: box.store, name: '20200101T0000Z', title: 'New' });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.message, /no snapshot called/);
+  const stray = path.join(box.store, 'not-a-snapshot');
+  fs.mkdirSync(stray, { recursive: true });
+  fs.writeFileSync(path.join(stray, 'keep.txt'), 'x');
+  const notSnapshot = saves.renameBackup({ store: box.store, name: 'not-a-snapshot', title: 'New' });
+  assert.equal(notSnapshot.ok, false);
+  assert.match(notSnapshot.message, /does not look like a save snapshot/);
+  assert.equal(fs.existsSync(path.join(stray, 'keep.txt')), true, 'the stray folder is untouched');
+  assert.equal(fs.readFileSync(manifestPath, 'utf8'), before);
+});
+
+test('renameBackup refuses while the store lock is held', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z';
+  const dir = stageSnapshot(box, name, box.saves, { title: 'Keep me' });
+  const manifestPath = path.join(dir, 'manifest.txt');
+  const before = fs.readFileSync(manifestPath, 'utf8');
+  const lock = path.join(box.store, '.lock');
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'pid'), '999999\n');
+
+  const refused = saves.renameBackup({ store: box.store, name, title: 'Changed' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /\.lock is held/);
+  assert.match(refused.message, /pid 999999/);
+  assert.equal(fs.readFileSync(manifestPath, 'utf8'), before);
+  assert.equal(fs.existsSync(lock), true, 'the held lock is left alone');
+});
+
+test('a pre-restore safety copy can be deleted and the message names it as the safety copy', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const name = '20260101T0001Z-prerestore';
+  const dir = stageSnapshot(box, name, box.saves);
+  const result = saves.deleteBackup({ store: box.store, name });
+  assert.equal(result.ok, true, result.message);
+  assert.match(result.message, /safety copy/);
+  assert.match(result.message, new RegExp(name));
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test('snapshotFolder returns the absolute path inside the store and refuses traversal', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const dir = stageSnapshot(box, '20260101T0001Z', box.saves);
+  const found = saves.snapshotFolder({ store: box.store, name: '20260101T0001Z' });
+  assert.equal(found.ok, true, found.message);
+  assert.equal(found.path, dir);
+  assert.equal(path.isAbsolute(found.path), true);
+  assert.equal(path.dirname(found.path), path.resolve(box.store));
+
+  for (const name of ['../larp', 'sub/x', '..', '/etc', path.join(box.store, '20260101T0001Z')]) {
+    const refused = saves.snapshotFolder({ store: box.store, name });
+    assert.equal(refused.ok, false, `refuses ${JSON.stringify(name)}`);
+    assert.equal(refused.path, '');
+  }
+  const missing = saves.snapshotFolder({ store: box.store, name: '20250101T0000Z' });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.path, '');
+});
+
 test('a flattened tree is refused everywhere it is read', () => {
   const box = sandbox();
   // A container directly under saves, with no slot directory above it.
@@ -692,4 +1065,312 @@ test('the prefilled backup name is the latest save title and local saved time, w
     { kind: 'player', title: 'Player', savedAt: 999 },
   ];
   assert.equal(latestActiveSave(containers).title, 'Newest');
+});
+
+test('backup refuses a duplicate title case-insensitively, writes nothing and releases the lock', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'My Backup' });
+  assert.equal(first.ok, true, first.message);
+  const before = tree(box.store);
+  fs.writeFileSync(path.join(box.saves, 'not-copied.txt'), 'new live data');
+
+  const duplicate = saves.backup({ saves: box.saves, store: box.store, title: '  my   BACKUP  ' });
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.exists, true);
+  assert.equal(duplicate.name, first.name);
+  assert.equal(duplicate.title, 'my BACKUP');
+  assert.equal(duplicate.message, 'A backup named "my BACKUP" already exists.');
+  assert.deepEqual(tree(box.store), before, 'the store is byte-identical after a refusal');
+  assert.deepEqual(
+    fs.readdirSync(box.store).filter((name) => name.startsWith('.')),
+    [],
+    'no lock or temporary folder is left behind',
+  );
+});
+
+test('backup overwrite replaces only that snapshot in place and keeps its directory name', () => {
+  const box = sandbox();
+  const made = container(box, MANUAL, 1, { title: 'A Life' });
+  container(box, AUTOSAVE, 1, { title: '(Autosave) A Life' });
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'Alpha' });
+  assert.equal(first.ok, true, first.message);
+  const other = saves.backup({ saves: box.saves, store: box.store, title: 'Beta' });
+  assert.equal(other.ok, true, other.message);
+  const otherBefore = tree(path.join(box.store, other.name));
+  const firstDir = path.join(box.store, first.name);
+  const manifestFile = path.join(firstDir, 'manifest.txt');
+  fs.writeFileSync(manifestFile,
+    fs.readFileSync(manifestFile, 'utf8').replace(/^created: .*$/m, 'created: 20200102T0304Z'));
+  const orderBefore = saves.backups({ store: box.store }).snapshots.map((snapshot) => snapshot.name);
+
+  fs.writeFileSync(path.join(made.versionDir, '1'), 'played on');
+  fs.writeFileSync(path.join(box.saves, 'marker.txt'), 'new tree');
+  const overwritten = saves.backup({
+    saves: box.saves,
+    store: box.store,
+    title: 'Alpha',
+    overwrite: true,
+  });
+  assert.equal(overwritten.ok, true, overwritten.message);
+  assert.equal(overwritten.name, first.name, 'the snapshot keeps its folder name');
+  assert.match(overwritten.message, /Overwrote/);
+  assert.equal(saves.verifySnapshot(firstDir, { hashes: true }).ok, true);
+  assert.equal(saves.readManifest(firstDir).info.title, 'Alpha');
+  assert.equal(saves.readManifest(firstDir).info.created, '20200102T0304Z',
+    'the snapshot keeps its created stamp');
+  assert.equal(fs.existsSync(path.join(firstDir, 'marker.txt')), true, 'the new tree is in place');
+  assert.equal(
+    fs.readFileSync(path.join(firstDir, '0000000000000001', 'cfg', MANUAL, 'v1', '1'), 'utf8'),
+    'played on',
+  );
+  assert.deepEqual(tree(path.join(box.store, other.name)), otherBefore,
+    'the other snapshot is byte-identical');
+  const listed = saves.backups({ store: box.store }).snapshots;
+  assert.deepEqual(listed.map((snapshot) => snapshot.name), orderBefore,
+    'the list order is unchanged');
+  const titled = listed.filter((snapshot) => snapshot.title.toLowerCase() === 'alpha');
+  assert.equal(titled.length, 1, 'exactly one snapshot carries that title');
+  assert.equal(titled[0].created, '20200102T0304Z',
+    'the row still shows the original created stamp');
+  assert.deepEqual(fs.readdirSync(box.store).filter((name) => name.startsWith('.')), [],
+    'no lock or temporary folder is left behind');
+});
+
+test('backups counts save containers in a snapshot and reports the highest completion', () => {
+  const box = sandbox();
+  const source = path.join(box.root, 'source');
+  const cfg = path.join(source, 'profile', 'xuid', 'cfg');
+  const manualDir = path.join(cfg, 'SARC0000~abcdef0123456789');
+  const autoDir = path.join(cfg, AUTOSAVE);
+  const put = (dir, version, completion) => {
+    fs.mkdirSync(path.join(dir, `v${version}`), { recursive: true });
+    fs.writeFileSync(path.join(dir, `v${version}`, '0'), asav('x', { completion }));
+    fs.writeFileSync(path.join(dir, `v${version}`, '1'), Buffer.from('blob'));
+  };
+  put(manualDir, 11, 17);
+  put(autoDir, 270, 99); // an older version: only the numeric-highest vN counts
+  put(autoDir, 281, 17.8);
+  put(path.join(cfg, PLAYER), 1, 100);
+  put(path.join(cfg, SETTINGS), 1, 100);
+
+  const name = '20261214T1443Z';
+  stageSnapshot(box, name, source);
+  const listed = saves.backups({ store: box.store }).snapshots.find((item) => item.name === name);
+  assert.equal(listed.valid, true, listed.why);
+  assert.equal(listed.saves, 2);
+  assert.ok(Math.abs(listed.maxCompletion - 17.8) < 0.001);
+});
+
+test('backups reports zero saves and no completion when a snapshot holds only Player and Settings', () => {
+  const box = sandbox();
+  const source = path.join(box.root, 'source');
+  const cfg = path.join(source, 'profile', 'xuid', 'cfg');
+  for (const [name, completion] of [[PLAYER, 60], [SETTINGS, 80]]) {
+    const dir = path.join(cfg, name, 'v1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '0'), asav('x', { completion }));
+  }
+  const name = '20261214T1443Z';
+  stageSnapshot(box, name, source);
+  const listed = saves.backups({ store: box.store }).snapshots.find((item) => item.name === name);
+  assert.equal(listed.saves, 0);
+  assert.equal(listed.maxCompletion, null);
+});
+
+test('backups leaves an unreadable 0 as a null completion without failing the list', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life', completion: 42.5 });
+  stageSnapshot(box, '20261214T1443Z', box.saves);
+
+  const source = path.join(box.root, 'bad-source');
+  const badDir = path.join(source, 'profile', 'xuid', 'cfg', 'SARC0000~abcdef0123456789', 'v1');
+  fs.mkdirSync(badDir, { recursive: true });
+  fs.writeFileSync(path.join(badDir, '0'), Buffer.from('ASAV'));
+  fs.writeFileSync(path.join(badDir, '1'), Buffer.from('blob'));
+  stageSnapshot(box, '20261214T1444Z', source);
+
+  const listed = saves.backups({ store: box.store });
+  assert.equal(listed.ok, true, listed.message);
+  assert.equal(listed.snapshots.length, 2);
+  const good = listed.snapshots.find((item) => item.name === '20261214T1443Z');
+  const bad = listed.snapshots.find((item) => item.name === '20261214T1444Z');
+  assert.ok(Math.abs(good.maxCompletion - 42.5) < 0.001);
+  assert.equal(bad.maxCompletion, null);
+});
+
+test('a legacy single-container snapshot reports one save and its completion', () => {
+  const box = sandbox();
+  const name = 'SARC0000~abcdef0123456789';
+  const made = container(box, name, 11, { title: 'A Life', completion: 17 });
+  const snapshot = '20260101T0001Z';
+  stageSnapshot(box, snapshot, made.dir, { scope: `container=${name}` });
+  const listed = saves.backups({ store: box.store }).snapshots.find((item) => item.name === snapshot);
+  assert.equal(listed.legacy, true);
+  assert.equal(listed.saves, 1);
+  assert.equal(listed.maxCompletion, 17);
+});
+
+test('untitled and whitespace-only backups never collide with each other or old snapshots', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  stageSnapshot(box, '20260101T0001Z', box.saves);
+
+  const first = saves.backup({ saves: box.saves, store: box.store });
+  assert.equal(first.ok, true, first.message);
+  const second = saves.backup({ saves: box.saves, store: box.store, title: '   ' });
+  assert.equal(second.ok, true, second.message);
+  const third = saves.backup({ saves: box.saves, store: box.store, title: '\n\t' });
+  assert.equal(third.ok, true, third.message);
+  assert.equal(new Set([first.name, second.name, third.name]).size, 3);
+  const listed = saves.backups({ store: box.store }).snapshots;
+  assert.equal(listed.length, 4);
+  for (const snapshot of listed) assert.equal(snapshot.title, '');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false);
+});
+
+test('renameBackup refuses another snapshot\'s title and accepts its own title', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const keep = '20260101T0001Z';
+  const other = '20260102T0002Z';
+  stageSnapshot(box, keep, box.saves, { title: 'Keep me' });
+  stageSnapshot(box, other, box.saves, { title: 'Other' });
+  const before = tree(box.store);
+
+  const refused = saves.renameBackup({ store: box.store, name: other, title: '  keep   me ' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.exists, true);
+  assert.equal(refused.name, keep);
+  assert.equal(refused.message, 'A backup named "keep me" already exists.');
+  assert.deepEqual(tree(box.store), before, 'both snapshots stay byte-identical');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false, 'the lock is released');
+
+  const own = saves.renameBackup({ store: box.store, name: keep, title: 'Keep me' });
+  assert.equal(own.ok, true, own.message);
+  assert.equal(saves.readManifest(path.join(box.store, keep)).info.title, 'Keep me');
+  assert.equal(saves.readManifest(path.join(box.store, other)).info.title, 'Other');
+  assert.equal(fs.existsSync(path.join(box.store, '.lock')), false);
+});
+
+test('a failed overwrite leaves the existing snapshot untouched and no temporary folders', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'Alpha' });
+  assert.equal(first.ok, true, first.message);
+  const before = tree(box.store);
+
+  const realCpSync = fs.cpSync;
+  const stub = mock.method(fs, 'cpSync', (source, destination, options) => {
+    if (String(destination).startsWith(box.store) &&
+      path.basename(String(destination)).startsWith('.incoming-')) {
+      throw new Error('disk full');
+    }
+    return realCpSync(source, destination, options);
+  });
+  let result;
+  try {
+    result = saves.backup({
+      saves: box.saves,
+      store: box.store,
+      title: 'Alpha',
+      overwrite: true,
+    });
+  } finally {
+    stub.mock.restore();
+  }
+  assert.equal(result.ok, false);
+  assert.match(result.message, /Could not back up/);
+  assert.match(result.message, /disk full/);
+  assert.deepEqual(tree(box.store), before, 'the old snapshot is unchanged');
+  assert.deepEqual(fs.readdirSync(box.store).filter((name) => name.startsWith('.')), [],
+    'no lock or temporary folder is left behind');
+});
+
+test('a failed swap during overwrite puts the old snapshot back and leaves no temporary folders', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'Alpha' });
+  assert.equal(first.ok, true, first.message);
+  const target = path.join(box.store, first.name);
+  const before = tree(target);
+  const storeBefore = tree(box.store);
+
+  const realRenameSync = fs.renameSync;
+  const stub = mock.method(fs, 'renameSync', (from, to) => {
+    if (path.basename(String(from)).startsWith('.incoming-') &&
+      path.resolve(path.dirname(String(to))) === path.resolve(box.store) &&
+      path.basename(String(to)) === first.name) {
+      throw new Error('swap blocked');
+    }
+    return realRenameSync(from, to);
+  });
+  let result;
+  try {
+    result = saves.backup({
+      saves: box.saves,
+      store: box.store,
+      title: 'Alpha',
+      overwrite: true,
+    });
+  } finally {
+    stub.mock.restore();
+  }
+  assert.equal(result.ok, false);
+  assert.match(result.message, /Could not back up/);
+  assert.match(result.message, /swap blocked/);
+  assert.deepEqual(tree(target), before, 'the old snapshot is back under its original name');
+  assert.deepEqual(tree(box.store), storeBefore, 'the store is byte-identical');
+  assert.deepEqual(
+    fs.readdirSync(box.store).filter((name) => name.startsWith('.incoming-') ||
+      name.startsWith('.replaced-')),
+    [],
+    'no incoming or replaced folder is left behind',
+  );
+  const listed = saves.backups({ store: box.store });
+  assert.equal(listed.ok, true, listed.message);
+  assert.ok(listed.snapshots.some((snapshot) => snapshot.name === first.name),
+    'backups() still lists the old snapshot');
+});
+
+test('an overwrite whose rollback also fails names the kept previous backup path', () => {
+  const box = sandbox();
+  container(box, MANUAL, 1, { title: 'A Life' });
+  const first = saves.backup({ saves: box.saves, store: box.store, title: 'Alpha' });
+  assert.equal(first.ok, true, first.message);
+  const target = path.join(box.store, first.name);
+  const before = tree(target);
+
+  const realRenameSync = fs.renameSync;
+  const stub = mock.method(fs, 'renameSync', (from, to) => {
+    const source = path.basename(String(from));
+    if ((source.startsWith('.incoming-') || source.startsWith('.replaced-')) &&
+      path.resolve(path.dirname(String(to))) === path.resolve(box.store) &&
+      path.basename(String(to)) === first.name) {
+      throw new Error('rename refused');
+    }
+    return realRenameSync(from, to);
+  });
+  let result;
+  try {
+    result = saves.backup({
+      saves: box.saves,
+      store: box.store,
+      title: 'Alpha',
+      overwrite: true,
+    });
+  } finally {
+    stub.mock.restore();
+  }
+  assert.equal(result.ok, false);
+  assert.match(result.message, /Could not back up/);
+  const replaced = fs.readdirSync(box.store).filter((name) => name.startsWith('.replaced-'));
+  assert.equal(replaced.length, 1, 'the old snapshot is kept aside');
+  const kept = path.join(box.store, replaced[0]);
+  assert.equal(path.isAbsolute(kept), true);
+  assert.ok(result.message.includes(kept), `message names ${kept}: ${result.message}`);
+  assert.match(result.message, /previous backup is kept at/);
+  assert.deepEqual(tree(kept), before, 'the kept copy is the whole old snapshot');
+  assert.deepEqual(fs.readdirSync(box.store).filter((name) => name.startsWith('.incoming-')), [],
+    'no incoming folder is left behind');
 });

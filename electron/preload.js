@@ -28,8 +28,12 @@ contextBridge.exposeInMainWorld('zeex', {
   close: () => ipcRenderer.send('window:close'),
   closeDecision: (decision) => ipcRenderer.invoke('close:decision', decision),
   listSaves: () => ipcRenderer.invoke('saves:list'),
-  backupSave: (title) => ipcRenderer.invoke('saves:backup', title),
+  backupSave: (title, overwrite = false) =>
+    ipcRenderer.invoke('saves:backup', overwrite ? { title, overwrite: true } : title),
   restoreSave: (name, scope) => ipcRenderer.invoke('saves:restore', { name, scope }),
+  deleteBackup: (name) => ipcRenderer.invoke('saves:delete-backup', name),
+  renameBackup: (name, title) => ipcRenderer.invoke('saves:rename-backup', { name, title }),
+  openBackupFolder: (name) => ipcRenderer.invoke('saves:open-folder', name),
   onState: (callback) => ipcRenderer.on('state', (event, payload) => callback(payload)),
   onStatus: (callback) => ipcRenderer.on('status', (event, payload) => callback(payload)),
   onCloseRequest: (callback) => ipcRenderer.on('close-request', (event, payload) => callback(payload)),

@@ -21,6 +21,14 @@ const icons = {
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.2a3.4 3.4 0 0 0-3.9 4.6l-4.2 4.2a1.3 1.3 0 0 0 0 1.9l.6.6a1.3 1.3 0 0 0 1.9 0l4.2-4.2a3.4 3.4 0 0 0 4.6-3.9l-2 2-1.7-.3-.3-1.7z"/></svg>',
   launcher:
     '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.9M8 12.5v1.9M1.6 8h1.9M12.5 8h1.9M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"/></svg>',
+  folder:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.6h5.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg>',
+  trash:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4.6h10.4M6.1 4.6V3.1h3.8v1.5M4.2 4.6l.6 8.2a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.6-8.2M6.7 7.2v4M9.3 7.2v4"/></svg>',
+  menu:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.2h11M2.5 8h11M2.5 11.8h11"/></svg>',
+  rename:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.8 2.8l2.4 2.4M2.8 13.2l.7-2.9 7-7a1.3 1.3 0 0 1 1.8 0l.5.5a1.3 1.3 0 0 1 0 1.8l-7 7z"/></svg>',
 };
 
 const el = {
@@ -54,6 +62,8 @@ const el = {
   confirmOk: document.getElementById('confirmOk'),
   confirmCancel: document.getElementById('confirmCancel'),
   backupLayer: document.getElementById('backupLayer'),
+  backupTitle: document.getElementById('backupTitle'),
+  backupBody: document.getElementById('backupBody'),
   backupName: document.getElementById('backupName'),
   backupError: document.getElementById('backupError'),
   backupCancel: document.getElementById('backupCancel'),
@@ -356,6 +366,7 @@ function renderPage() {
   const page = state.pages[pageIndex];
   if (!page) return;
   closePicker();
+  closeSavesMenu(false);
   const top = el.content.scrollTop;
   el.subtitle.textContent = pageSubtitle(page);
   el.content.textContent = '';
@@ -435,7 +446,20 @@ function rowText(row) {
   text.className = 'row-text';
   const label = document.createElement('div');
   label.className = 'row-label';
-  label.textContent = row.label;
+  // The info sits inside the label line, so a row without it keeps the exact markup it had.
+  if (row.info) {
+    label.appendChild(document.createTextNode(row.label));
+    const info = document.createElement('span');
+    info.className = 'row-info';
+    info.tabIndex = 0;
+    info.setAttribute('role', 'note');
+    info.setAttribute('aria-label', `More information about ${row.label}`);
+    info.dataset.info = row.info;
+    info.textContent = 'i';
+    label.appendChild(info);
+  } else {
+    label.textContent = row.label;
+  }
   text.appendChild(label);
   const noteLine = rowNote(row);
   if (noteLine) {
@@ -932,6 +956,125 @@ function detailButton(label, style, onClick) {
   return button;
 }
 
+// A snapshot row's hamburger: a 28x28 icon-only button with its label in aria-label and the
+// tooltip, because the face is only the glyph. The menu itself is a fixed popover on
+// document.body, like the row-info tooltip, so the scrolling card cannot clip it.
+let openSavesMenu = null;
+
+function closeSavesMenu(refocus = false) {
+  if (!openSavesMenu) return;
+  const { menu, button } = openSavesMenu;
+  openSavesMenu = null;
+  menu.remove();
+  button.setAttribute('aria-expanded', 'false');
+  if (refocus) button.focus();
+}
+
+function showSavesMenu(button, label, items) {
+  const menu = document.createElement('div');
+  menu.className = 'saves-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', label);
+  const entries = [];
+  for (const item of items) {
+    const entry = document.createElement('button');
+    entry.type = 'button';
+    entry.className = item.danger ? 'saves-menu-item danger' : 'saves-menu-item';
+    entry.setAttribute('role', 'menuitem');
+    entry.tabIndex = -1;
+    const glyph = document.createElement('span');
+    glyph.className = 'saves-menu-icon';
+    glyph.innerHTML = item.icon;
+    entry.appendChild(glyph);
+    const text = document.createElement('span');
+    text.textContent = item.label;
+    entry.appendChild(text);
+    entry.addEventListener('click', async () => {
+      closeSavesMenu(false);
+      // Close the menu first, then disable the hamburger while the action runs: without this a
+      // second click (or reopening the menu) can fire Rename/Delete again before the first settles.
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        await item.onSelect();
+      } finally {
+        button.disabled = false;
+      }
+    });
+    menu.appendChild(entry);
+    entries.push(entry);
+  }
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      const at = entries.indexOf(document.activeElement);
+      const step = event.key === 'ArrowDown' ? 1 : entries.length - 1;
+      const from = at < 0 ? 0 : at;
+      entries[(from + step) % entries.length].focus();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = entries.includes(document.activeElement) ? document.activeElement : entries[0];
+      if (current) current.click();
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSavesMenu(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      event.stopPropagation();
+      closeSavesMenu(false);
+    }
+  });
+  document.body.appendChild(menu);
+  button.setAttribute('aria-expanded', 'true');
+  openSavesMenu = { menu, button };
+  // Measured while visible, then placed under the button, over it when there is no room below,
+  // and clamped into the viewport when neither side has room.
+  const rect = button.getBoundingClientRect();
+  const gap = 6;
+  const margin = 8;
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  let left = rect.right - width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+  let top = rect.bottom + gap;
+  if (top + height > window.innerHeight - margin) {
+    const above = rect.top - gap - height;
+    top = above >= margin ? above : Math.max(margin, window.innerHeight - height - margin);
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  if (entries[0]) entries[0].focus();
+}
+
+function menuButton(label, items) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn compact ghost saves-icon';
+  button.innerHTML = icons.menu;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
+  button.title = label;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (openSavesMenu && openSavesMenu.button === button) {
+      closeSavesMenu(false);
+      return;
+    }
+    closeSavesMenu(false);
+    showSavesMenu(button, label, items);
+  });
+  return button;
+}
+
 // A read-only row for the ENGINE and LAUNCHER cards: label on the left, a monospace value on the
 // right, and the explanation as the whole row's tooltip (a value nobody can act on still says
 // where it came from).
@@ -1147,9 +1290,9 @@ function savesMeta(text, error = false) {
 
 // One save or one snapshot: what it is on the left, its name and numbers under it, its buttons on
 // the right. The same `.row` the settings cards use.
-function savesRow({ title, lead = '', meta, error = false, buttons = [] }) {
+function savesRow({ title, lead = '', meta, error = false, buttons = [], menu = null }) {
   const element = document.createElement('div');
-  element.className = 'row';
+  element.className = menu ? 'row saves-row' : 'row';
   const text = document.createElement('div');
   text.className = 'row-text';
   const label = document.createElement('div');
@@ -1167,21 +1310,33 @@ function savesRow({ title, lead = '', meta, error = false, buttons = [] }) {
   element.appendChild(text);
   const control = document.createElement('div');
   control.className = 'row-control';
-  if (buttons.length > 0) {
+  if (buttons.length > 0 || menu) {
     const box = document.createElement('div');
     box.className = 'saves-actions';
     for (const button of buttons) box.appendChild(button);
+    if (menu) box.appendChild(menu);
     control.appendChild(box);
   }
   element.appendChild(control);
   return element;
 }
 
+// The Active saves Backup button: its click only starts `backupTree`, which disables the button
+// for the whole flow (name prompt, overwrite confirm, retry) and enables it again in `finally`.
+function backupButton() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn compact outline';
+  button.textContent = 'Backup';
+  button.addEventListener('click', () => backupTree(button));
+  return button;
+}
+
 function renderSavesPage() {
   const active = card('ACTIVE SAVES',
     'The saves the game is writing now, one row per save. Backup copies the whole saves tree ' +
     'into the store after asking for a name.',
-    detailButton('Backup', 'outline', () => backupTree()));
+    backupButton());
   const kept = card('BACKED UP SAVES',
     'Copies kept outside the live saves. Restore replaces all current saves with one, and the ' +
     'saves that are there are backed up first.');
@@ -1195,6 +1350,7 @@ function renderSavesPage() {
 }
 
 function renderSavesLists() {
+  closeSavesMenu(false);
   if (!savesView.active || !savesView.kept) return;
   savesView.active.textContent = '';
   savesView.kept.textContent = '';
@@ -1236,20 +1392,32 @@ function renderSavesLists() {
     savesView.kept.appendChild(savesMeta('Nothing has been backed up yet.'));
   }
   for (const snapshot of savesView.snapshots) {
-    const legacy = snapshot.scope !== 'tree';
-    const scope = legacy
-      ? `single save — older launcher (${snapshot.scope.replace('container=', '')})`
-      : 'whole tree';
-    const meta = `${scope} · ${snapshot.files} files · ${formatBytes(snapshot.bytes)} · ` +
-      `${formatTime(snapshot.created)}`;
+    const count = Number.isFinite(snapshot.saves) ? snapshot.saves : 0;
+    const metaParts = [`${count} ${count === 1 ? 'save' : 'saves'}`];
+    if (Number.isFinite(snapshot.maxCompletion)) {
+      metaParts.push(`max ${Math.round(snapshot.maxCompletion * 10) / 10}%`);
+    }
+    metaParts.push(
+      `${snapshot.files} files`,
+      formatBytes(snapshot.bytes),
+      formatTime(snapshot.created),
+    );
+    const meta = metaParts.join(' · ');
     const buttons = [];
+    const name = snapshot.title || '(untitled)';
     // An invalid snapshot is listed with its reason and cannot be restored.
     if (snapshot.valid) buttons.push(detailButton('Restore', 'outline', () => restoreSnapshot(snapshot)));
+    const rowMenu = menuButton(`Actions for ${name}`, [
+      { label: 'Rename…', icon: icons.rename, onSelect: () => renameSnapshot(snapshot) },
+      { label: 'Open folder', icon: icons.folder, onSelect: () => openSnapshotFolder(snapshot) },
+      { label: 'Delete…', icon: icons.trash, danger: true, onSelect: () => deleteSnapshot(snapshot) },
+    ]);
     savesView.kept.appendChild(savesRow({
-      title: snapshot.title || '(untitled)',
+      title: name,
       meta: snapshot.valid ? meta : `${meta} — ${snapshot.why}`,
       error: !snapshot.valid,
       buttons,
+      menu: rowMenu,
     }));
   }
 }
@@ -1292,13 +1460,44 @@ function reportSaveResult(result, fallback) {
   });
 }
 
-async function backupTree() {
-  const latest = latestActiveSave(savesView.containers);
-  const name = await askBackupName(defaultBackupTitle(latest));
-  if (name === null) return;
-  const result = await api.backupSave(name);
-  reportSaveResult(result, `Backed up the whole saves tree as ${name}.`);
-  await loadSaves();
+async function backupTree(button = null) {
+  if (button) {
+    if (button.disabled) return;
+    button.disabled = true;
+  }
+  try {
+    const latest = latestActiveSave(savesView.containers);
+    let name = await askBackupName(defaultBackupTitle(latest));
+    if (name === null) return;
+    let overwrite = false;
+    for (;;) {
+      const result = await api.backupSave(name, overwrite);
+      if (result && result.exists && !overwrite) {
+        const title = result.title || name;
+        const yes = await askConfirm({
+          title: `Overwrite "${title}"?`,
+          body: `A backup named "${title}" already exists (${result.name}).\n\n` +
+            'Overwriting replaces its contents with the current saves.\n\nIt cannot be undone.',
+          ok: 'Overwrite backup',
+          focus: 'cancel',
+        });
+        if (!yes) {
+          name = await askBackupName(title);
+          if (name === null) return;
+          overwrite = false;
+          continue;
+        }
+        name = title;
+        overwrite = true;
+        continue;
+      }
+      reportSaveResult(result, `Backed up the whole saves tree as ${name}.`);
+      await loadSaves();
+      return;
+    }
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 function replacementSummary() {
@@ -1335,6 +1534,41 @@ async function restoreSnapshot(snapshot) {
   if (!yes) return;
   const result = await api.restoreSave(snapshot.name, snapshot.scope);
   reportSaveResult(result, `Restored ${snapshot.name}.`);
+  await loadSaves();
+}
+
+// A pre-restore copy is a snapshot the launcher made itself, and the confirm says so.
+async function deleteSnapshot(snapshot) {
+  const title = snapshot.title || '(untitled)';
+  const when = formatTime(snapshot.created) || snapshot.name;
+  const safety = snapshot.name.includes('-prerestore');
+  const kind = safety ? 'safety copy' : 'backup';
+  const body =
+    `This deletes the ${kind} "${title}" (${when}) from the store.\n\n` +
+    'It cannot be undone; the live saves are not touched.';
+  const yes = await askConfirm({
+    title: safety ? 'Delete this safety copy?' : 'Delete this backup?',
+    body,
+    ok: safety ? 'Delete safety copy' : 'Delete backup',
+    focus: 'cancel',
+  });
+  if (!yes) return;
+  const result = await api.deleteBackup(snapshot.name);
+  reportSaveResult(result, `Deleted ${snapshot.name}.`);
+  await loadSaves();
+}
+
+async function openSnapshotFolder(snapshot) {
+  const result = await api.openBackupFolder(snapshot.name);
+  reportSaveResult(result, `Opened the folder for ${snapshot.name}.`);
+}
+
+// The same name modal as Backup, prefilled with the snapshot's current title.
+async function renameSnapshot(snapshot) {
+  const title = await askBackupName(snapshot.title || '', 'rename');
+  if (title === null) return;
+  const result = await api.renameBackup(snapshot.name, title);
+  reportSaveResult(result, `Renamed ${snapshot.name} to ${title}.`);
   await loadSaves();
 }
 
@@ -1376,8 +1610,14 @@ function syncBackupConfirm() {
   if (!empty) el.backupError.hidden = true;
 }
 
-function askBackupName(prefill) {
+function askBackupName(prefill, mode = 'backup') {
   if (backupAnswer) return Promise.resolve(null);
+  const renaming = mode === 'rename';
+  el.backupTitle.textContent = renaming ? 'Rename backup' : 'Back up all saves';
+  el.backupBody.textContent = renaming
+    ? 'Change the name shown for this backup. The snapshot files stay as they are.'
+    : 'Copies the whole saves tree into the store. Give this backup a name.';
+  el.backupConfirm.textContent = renaming ? 'Rename' : 'Back up';
   el.backupName.value = prefill || '';
   el.backupError.hidden = true;
   syncBackupConfirm();
@@ -1457,6 +1697,51 @@ async function decideClose(decision) {
 }
 
 // ---------------------------------------------------------------------------------------
+// Row info tooltip
+// ---------------------------------------------------------------------------------------
+// One fixed tooltip on document.body, outside the scrolling .content, so the card edge and the
+// scroll container never clip it. Created on first use and reused for every row.
+let rowInfoTip = null;
+
+function ensureRowInfoTip() {
+  if (!rowInfoTip) {
+    rowInfoTip = document.createElement('div');
+    rowInfoTip.className = 'row-info-tip';
+    rowInfoTip.hidden = true;
+    document.body.appendChild(rowInfoTip);
+  }
+  return rowInfoTip;
+}
+
+function hideRowInfoTip() {
+  if (rowInfoTip) rowInfoTip.hidden = true;
+}
+
+function showRowInfoTip(mark) {
+  const text = mark.dataset.info || '';
+  if (!text) return;
+  const tip = ensureRowInfoTip();
+  tip.textContent = text;
+  tip.hidden = false;
+  // Measure while hidden is off, then place it under the mark when it fits, otherwise over it,
+  // and clamp into the viewport when neither side has room.
+  const rect = mark.getBoundingClientRect();
+  const gap = 8;
+  const margin = 8;
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  let left = rect.left;
+  left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+  let top = rect.bottom + gap;
+  if (top + height > window.innerHeight - margin) {
+    const above = rect.top - gap - height;
+    top = above >= margin ? above : Math.max(margin, window.innerHeight - height - margin);
+  }
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+// ---------------------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------------------
 function wire() {
@@ -1492,9 +1777,42 @@ function wire() {
     if (event.target instanceof Element && event.target.closest('.picker.open')) return;
     closePicker();
   }, true);
+  document.addEventListener('pointerdown', (event) => {
+    if (!openSavesMenu) return;
+    if (event.target instanceof Node &&
+      (openSavesMenu.menu.contains(event.target) || openSavesMenu.button.contains(event.target))) return;
+    closeSavesMenu(false);
+  }, true);
   // Switching away from the window closes it too: a list left hanging over the panel is not
   // something the player comes back to.
-  window.addEventListener('blur', () => closePicker());
+  window.addEventListener('blur', () => {
+    closePicker();
+    closeSavesMenu(false);
+  });
+  window.addEventListener('scroll', () => closeSavesMenu(false), true);
+  window.addEventListener('resize', () => closeSavesMenu(false));
+
+  // The "i" tooltip is placed fixed on the body so the scrolling content cannot clip it.
+  document.addEventListener('mouseover', (event) => {
+    const mark = event.target instanceof Element ? event.target.closest('.row-info') : null;
+    if (mark) showRowInfoTip(mark);
+  });
+  document.addEventListener('mouseout', (event) => {
+    const mark = event.target instanceof Element ? event.target.closest('.row-info') : null;
+    if (!mark) return;
+    if (event.relatedTarget instanceof Node && mark.contains(event.relatedTarget)) return;
+    hideRowInfoTip();
+  });
+  document.addEventListener('focusin', (event) => {
+    const mark = event.target instanceof Element ? event.target.closest('.row-info') : null;
+    if (mark) showRowInfoTip(mark);
+  });
+  document.addEventListener('focusout', (event) => {
+    const mark = event.target instanceof Element ? event.target.closest('.row-info') : null;
+    if (mark) hideRowInfoTip();
+  });
+  window.addEventListener('scroll', hideRowInfoTip, true);
+  window.addEventListener('resize', hideRowInfoTip);
 
   document.addEventListener('keydown', (event) => {
     if (!el.confirm.hidden) {
@@ -1522,6 +1840,11 @@ function wire() {
         submitBackupName();
         return;
       }
+    }
+    if (event.key === 'Escape' && openSavesMenu) {
+      event.preventDefault();
+      closeSavesMenu(true);
+      return;
     }
     if (event.key === 'Escape' && openPicker) {
       event.preventDefault();

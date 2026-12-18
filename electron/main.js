@@ -1058,12 +1058,14 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('saves:backup', (event, title) => {
+  ipcMain.handle('saves:backup', (event, payload) => {
     const roots = saveRoots();
+    const request = payload && typeof payload === 'object' ? payload : { title: payload };
     const result = saves.backup({
       saves: roots.saves,
       store: roots.store,
-      title: typeof title === 'string' ? title : '',
+      title: typeof request.title === 'string' ? request.title : '',
+      overwrite: request.overwrite === true,
       running: gameRunning,
     });
     setStatus(result.message, !result.ok);
@@ -1082,6 +1084,41 @@ function registerIpc() {
     });
     setStatus(result.message, !result.ok);
     return result;
+  });
+
+  ipcMain.handle('saves:delete-backup', (event, name) => {
+    const roots = saveRoots();
+    const result = saves.deleteBackup({ store: roots.store, name });
+    setStatus(result.message, !result.ok);
+    return { ok: result.ok, message: result.message };
+  });
+
+  ipcMain.handle('saves:rename-backup', (event, payload) => {
+    const roots = saveRoots();
+    const request = payload && typeof payload === 'object' ? payload : {};
+    const result = saves.renameBackup({
+      store: roots.store,
+      name: request.name,
+      title: request.title,
+    });
+    setStatus(result.message, !result.ok);
+    return { ok: result.ok, message: result.message, title: result.title || '' };
+  });
+
+  ipcMain.handle('saves:open-folder', async (event, name) => {
+    const roots = saveRoots();
+    const folder = saves.snapshotFolder({ store: roots.store, name });
+    if (!folder.ok) {
+      setStatus(folder.message, true);
+      return { ok: false, message: folder.message };
+    }
+    const error = await shell.openPath(folder.path);
+    if (error) {
+      const message = `Could not open ${folder.path}: ${error}`;
+      setStatus(message, true);
+      return { ok: false, message };
+    }
+    return { ok: true, message: `Opened ${folder.path}.` };
   });
 
   ipcMain.on('window:minimize', () => win && win.minimize());

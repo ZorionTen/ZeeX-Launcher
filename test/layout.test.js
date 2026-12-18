@@ -72,7 +72,7 @@ test('the accelerated upscaler is a component row: off by default, its on choice
   const keysInOrder = keys([parsed.pages[1]]);
   assert.equal(keysInOrder.indexOf('upscaler_accel'), keysInOrder.indexOf('LARP_UPSCALER_SCALE') + 1);
   // No upstream project is named anywhere the player can read it.
-  const shown = [row.label, row.note, ...row.choices.map((choice) => `${choice.text} ${choice.experimentalWhy || ''}`)];
+  const shown = [row.label, row.note, row.info, ...row.choices.map((choice) => `${choice.text} ${choice.experimentalWhy || ''}`)];
   for (const line of shown) assert.doesNotMatch(line, /optiscaler|dlss-swapper|dlsstweaks|github/i);
 });
 
@@ -150,8 +150,8 @@ test('every row has a default among its choices, and the engine-accepted spellin
   assert.equal(generator.default, 'mvfg');
   assert.deepEqual(generator.choices.map((choice) => choice.value),
     ['dlss', 'fsr', 'mvfg', 'ditto']);
-  assert.match(generator.note, /RTX 40 or newer/);
-  assert.match(generator.note, /always available/);
+  assert.match(generator.info, /RTX 40 or newer/);
+  assert.match(generator.info, /always available/);
   const sharpening = rows.find((row) => row.key === 'LARP_SHARPENING');
   assert.equal(sharpening.default, '0');
   const frameRate = rows.find((row) => row.key === 'LARP_FRAME_RATE');
@@ -194,11 +194,12 @@ test('the output resolution note says what it is and where the console mode and 
   const parsed = layout.loadLayout(SHIPPED);
   const resolution = layout.allRows(parsed.pages).find((row) => row.key === 'LARP_RESOLUTION');
   assert.equal(resolution.label, 'Output resolution');
-  assert.match(resolution.note, /^The size the game is shown at: window, back buffers and every/);
-  assert.match(resolution.note, /The console mode decides what the title renders/);
-  assert.match(resolution.note, /upscaler sits between the two/);
+  assert.match(resolution.note, /^The size the game is shown at/);
+  assert.match(resolution.info, /^The size the game is shown at: window, back buffers and every/);
+  assert.match(resolution.info, /The console mode decides what the title renders/);
+  assert.match(resolution.info, /upscaler sits between the two/);
   // The hint about 4K and the ultrawides stays.
-  assert.match(resolution.note, /4K and the ultrawide sizes need a card with the video memory/);
+  assert.match(resolution.info, /4K and the ultrawide sizes need a card with the video memory/);
 });
 
 test('4K, the ultrawides, FSR, DittoSR and the accelerated upscaler are the only marked choices', () => {
@@ -264,6 +265,70 @@ test('a file that is not JSON is an error, not a throw', () => {
   const parsed = layout.parseLayout('{ nope');
   assert.match(parsed.error, /could not be read/);
   assert.deepEqual(parsed.pages, []);
+});
+
+test("a row info is carried through with note's text normalisation, and absent info stays empty", () => {
+  const parsed = layout.parseLayout(JSON.stringify({
+    pages: [{
+      title: 'X',
+      sections: [{ title: 'S', rows: [
+        {
+          key: 'LARP_A',
+          label: 'a',
+          note: 'short',
+          info: 123,
+          default: '1',
+          choices: [{ value: '1' }],
+        },
+        {
+          key: 'LARP_B',
+          label: 'b',
+          note: 'base',
+          default: '1',
+          when: { key: 'LARP_A', equals: '1' },
+          variants: [{ when: { key: 'LARP_A', equals: '1' }, note: 'swapped' }],
+          choices: [{ value: '1' }],
+        },
+      ] }],
+    }],
+  }));
+  const [a, b] = parsed.pages[0].sections[0].rows;
+  assert.equal(a.info, '123');
+  assert.equal(b.info, '');
+  assert.equal(layout.rowNote(b, { LARP_A: '1' }), 'swapped');
+  assert.equal(layout.isRowVisible(b, { LARP_A: '1' }), true);
+});
+
+test('every General row has a one-line note and keeps its full paragraph in info', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const rows = layout.allRows([parsed.pages[1]]);
+  const phrases = {
+    LARP_RESOLUTION: '4K and the ultrawide sizes need a card with the video memory',
+    LARP_DISPLAY_MODE: 'borderless mode for fullscreen and exclusive',
+    LARP_UPSCALER: 'two thirds of the output size',
+    LARP_UPSCALER_SCALE: 'ultra performance 33%',
+    upscaler_accel: 'R580',
+    LARP_FRAME_GENERATION: 'Off is the honest frame rate',
+    LARP_FRAME_GENERATOR: 'dittosr.ini',
+    LARP_FRAME_RATE: '30, 40 or 60',
+    LARP_SHARPENING: 'NVIDIA Image Scaling',
+    LARP_REPLACE_STREAMS: 'input_icons_kbm.gfx',
+  };
+  for (const row of rows) {
+    if (row.key === 'console') continue;
+    assert.ok(row.note.length > 0 && row.note.length <= 90,
+      `${row.key} note is one short line (${row.note.length} chars)`);
+    assert.ok(row.info.length > row.note.length, `${row.key} has a longer info text`);
+    assert.ok(phrases[row.key], `${row.key} has a distinctive phrase to check`);
+    assert.ok(`${row.note} ${row.info}`.includes(phrases[row.key]),
+      `${row.key} kept "${phrases[row.key]}"`);
+    assert.match(row.note, /^[^.!?]+$/, `${row.key} note is a fragment, not a full sentence`);
+  }
+  // Text outside the rows (console detail and the 4K warning) keeps its own wording.
+  const generalText = JSON.stringify(parsed.pages[1]);
+  for (const phrase of ['12 GB card', 'R580', 'dittosr.ini', 'NVIDIA Image Scaling']) {
+    assert.ok(generalText.includes(phrase), `General still mentions ${phrase}`);
+  }
 });
 
 test('a row with no choices is dropped', () => {

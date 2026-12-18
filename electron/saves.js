@@ -37,6 +37,9 @@ const path = require('node:path');
 
 // A container directory: the game's id, a tilde, sixteen hex digits.
 const CONTAINER = /^(.+)~([0-9a-fA-F]{16})$/;
+// A save container (manual or autosave): the same rule the Active saves list uses. Player and
+// settings containers share the layout but are not saves.
+const SAVE_CONTAINER = /^SARC\d{4}~[0-9a-fA-F]{16}$/;
 const VERSION = /^v(\d+)$/;
 // The autosave's container: the title rewrites it as it plays.
 const AUTOSAVE_CONTAINER = 'SARC0015';
@@ -558,6 +561,34 @@ function uniquePath(parent, base) {
   return candidate;
 }
 
+// Whether the pid named by a lock still exists. `null` means the pid file is missing or not a
+// usable pid; only provably gone is `false`, so a check that cannot be made keeps the lock.
+function lockHolderAlive(holder) {
+  if (!/^[0-9]+$/.test(holder)) return null;
+  const pid = Number(holder);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    if (error.code === 'EPERM') return true;
+    return true;
+  }
+}
+
+// Remove the lock without following a symlink: only a real directory is removed recursively.
+function removeLockPath(lock) {
+  let info;
+  try {
+    info = fs.lstatSync(lock);
+  } catch (error) {
+    return;
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) fs.unlinkSync(lock);
+  else fs.rmSync(lock, { recursive: true, force: true });
+}
+
 // One writer at a time, across both tools: `mkdir` succeeds or the lock is held. Node cannot
 // flock, so the lock is a directory with a `pid` file inside; the shell tool uses the same path
 // and the same rule.
@@ -580,17 +611,47 @@ function lockStore(store) {
       return { ok: false, message: `Could not take the store lock at ${lock} (${error.message}).` };
     }
   }
+  // The age is read on its own: a missing or unreadable pid file must never make an old lock
+  // look fresh. Only a lock that does not exist at all counts as fresh here.
   let age = 0;
-  let holder = '';
+  let legacy = false;
   try {
-    age = Date.now() - fs.statSync(lock).mtimeMs;
-    holder = fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim();
+    const info = fs.lstatSync(lock);
+    age = Date.now() - info.mtimeMs;
+    legacy = !info.isDirectory();
   } catch (error) {
     age = 0;
   }
-  if (age > LOCK_STALE_MS) {
+  // A file, symlink, or anything that is not a real directory at .lock is the old flock-based
+  // tool's lock. It cannot belong to a live writer of the mkdir scheme, so break it at once.
+  if (legacy) {
     try {
-      fs.rmSync(lock, { recursive: true, force: true });
+      removeLockPath(lock);
+    } catch (error) {
+      // the mkdir below reports a lock that could not be broken
+    }
+    try {
+      take();
+    } catch (error) {
+      return { ok: false, message: `Could not break the legacy lock at ${lock} (${error.message}).` };
+    }
+    return {
+      ok: true,
+      lock,
+      stale: true,
+      message: `The lock at ${lock} was a legacy file lock and was broken.`,
+    };
+  }
+  let holder = '';
+  try {
+    holder = fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim();
+  } catch (error) {
+    holder = '';
+  }
+  const alive = lockHolderAlive(holder);
+  if (age > LOCK_STALE_MS && alive !== true) {
+    try {
+      removeLockPath(lock);
     } catch (error) {
       // the mkdir below reports a lock that could not be broken
     }
@@ -624,10 +685,13 @@ function releaseLock(lock) {
 }
 
 // Copy `source` into a temporary sibling of the store, write the manifest there, then move it
-// into place: a half-written snapshot never appears, and no copy lands in a finished one.
-function writeSnapshot({ store, source, scope = '', base = '', title = '' }) {
+// into place: a half-written snapshot never appears, and no copy lands in a finished one. With
+// `replace`, the new tree takes over that existing snapshot's directory name and keeps its
+// `created:` stamp: the old snapshot is moved aside first and put back if the swap cannot be made.
+function writeSnapshot({ store, source, scope = '', base = '', title = '', replace = '' }) {
   const stamp = utcStamp();
-  const temporary = path.join(store, `.incoming-${process.pid}-${crypto.randomBytes(3).toString('hex')}`);
+  const token = `${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
+  const temporary = path.join(store, `.incoming-${token}`);
   fs.rmSync(temporary, { recursive: true, force: true });
   fs.mkdirSync(temporary, { recursive: true });
   try {
@@ -636,13 +700,86 @@ function writeSnapshot({ store, source, scope = '', base = '', title = '' }) {
       force: true,
       filter: (from) => path.basename(from) !== MANIFEST,
     });
-    writeManifest(temporary, { source, created: stamp, scope, title });
+    let created = stamp;
+    if (replace) {
+      const existing = readManifest(path.join(store, replace));
+      if (existing.info && existing.info.created) created = existing.info.created;
+    }
+    writeManifest(temporary, { source, created, scope, title });
+    if (replace) {
+      const target = path.join(store, replace);
+      const aside = path.join(store, `.replaced-${token}`);
+      fs.renameSync(target, aside);
+      try {
+        fs.renameSync(temporary, target);
+      } catch (error) {
+        try {
+          fs.renameSync(aside, target);
+        } catch (ignored) {
+          throw new Error(
+            `${error.message} — the previous backup is kept at ${path.resolve(aside)}`
+          );
+        }
+        throw error;
+      }
+      fs.rmSync(aside, { recursive: true, force: true });
+      return { name: replace, stamp };
+    }
     const name = uniqueName(store, base || stamp);
     fs.renameSync(temporary, path.join(store, name));
     return { name, stamp };
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+// The save containers inside one snapshot, at any depth. Player and settings containers and
+// anything else that is not a `SARC####~<hex16>` directory are ignored.
+function snapshotSaveContainers(root) {
+  const found = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (SAVE_CONTAINER.test(entry.name)) {
+        found.push(full);
+        continue;
+      }
+      walk(full);
+    }
+  };
+  walk(root);
+  return found;
+}
+
+// What one snapshot holds, read from its own files: the number of save containers and the
+// highest valid completion among their newest version's `0` header. A legacy per-container
+// snapshot has its version directories at the snapshot root; its manifest names the container.
+// Never throws and never guesses: a missing/short/unreadable file leaves that completion out.
+function snapshotSummary(dir, scope) {
+  let containers;
+  if (scope && scope.startsWith('container=')) {
+    const name = scope.slice('container='.length);
+    containers = SAVE_CONTAINER.test(name) ? [dir] : [];
+  } else {
+    containers = snapshotSaveContainers(dir);
+  }
+  let maxCompletion = null;
+  for (const containerDir of containers) {
+    const version = currentVersion(containerDir);
+    if (!version) continue;
+    const header = readHeader(path.join(version.dir, '0'));
+    const value = header.completion;
+    if (!Number.isFinite(value) || value < 0 || value > 100) continue;
+    if (maxCompletion === null || value > maxCompletion) maxCompletion = value;
+  }
+  return { saves: containers.length, maxCompletion };
 }
 
 // The snapshots in the store, oldest name first. A directory without a manifest is listed as
@@ -665,6 +802,8 @@ function backups({ store, running = () => false } = {}) {
     const dir = path.join(store, entry.name);
     const check = verifySnapshot(dir, { hashes: false });
     const present = totals(dir);
+    const scope = check.info ? check.info.scope : 'tree';
+    const summary = snapshotSummary(dir, scope);
     let created = check.info && check.info.created ? check.info.created : '';
     if (!created) {
       try {
@@ -679,7 +818,9 @@ function backups({ store, running = () => false } = {}) {
       files: check.info && Number.isFinite(check.info.files) ? check.info.files : present.files,
       bytes: check.info && Number.isFinite(check.info.bytes) ? check.info.bytes : present.bytes,
       title: check.info && check.info.title ? check.info.title : '',
-      scope: check.info ? check.info.scope : 'tree',
+      scope,
+      saves: summary.saves,
+      maxCompletion: summary.maxCompletion,
       legacy: !!(check.info && check.info.scope !== 'tree'),
       valid: check.ok,
       why: check.why,
@@ -690,6 +831,242 @@ function backups({ store, running = () => false } = {}) {
     ? 'Nothing has been backed up yet.'
     : `${snapshots.length} ${snapshots.length === 1 ? 'snapshot is' : 'snapshots are'} in the store.`;
   return { ok: true, message, snapshots };
+}
+
+// A backup title is compared without case; an empty title never collides. Only timestamp-named
+// snapshot directories count, the same rule `backups()` lists by.
+function titleKey(text) {
+  const clean = cleanTitle(text);
+  return clean ? clean.toLowerCase() : '';
+}
+
+function findTitleSnapshot(store, title, except = '') {
+  const wanted = titleKey(title);
+  if (!wanted) return '';
+  let entries;
+  try {
+    entries = fs.readdirSync(store, { withFileTypes: true });
+  } catch (error) {
+    return '';
+  }
+  const names = entries
+    .filter((entry) => entry.isDirectory() && /^[0-9]/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+  for (const name of names) {
+    if (name === except) continue;
+    const check = readManifest(path.join(store, name));
+    if (check.info && titleKey(check.info.title) === wanted) return name;
+  }
+  return '';
+}
+
+// A snapshot name must be one folder directly inside the store: no separators, no `..`, no
+// drive or root, so opening or deleting one can never step outside the store.
+function directChildName(value) {
+  if (typeof value !== 'string') return '';
+  if (value.trim() === '' || value === '.' || value.includes('..')) return '';
+  if (value.includes('/') || value.includes('\\')) return '';
+  if (path.isAbsolute(value) || /^[A-Za-z]:/.test(value)) return '';
+  if (/[\u0000-\u001f\u007f]/.test(value)) return '';
+  if (value !== path.basename(value)) return '';
+  return value;
+}
+
+// The launcher's own pre-restore copies are named `<snapshot>-prerestore` (with a numeric suffix
+// when that name is taken); deleting one is allowed, but every message calls it what it is.
+function isSafetyCopy(name) {
+  return typeof name === 'string' && name.includes('-prerestore');
+}
+
+// The absolute folder of one snapshot in the store, for the row's Open folder button.
+function snapshotFolder({ store, name } = {}) {
+  if (!isPath(store)) return { ok: false, message: 'No save store is known.', path: '' };
+  const target = directChildName(name);
+  if (!target) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+      path: '',
+    };
+  }
+  const root = path.resolve(store);
+  const dir = path.join(root, target);
+  if (norm(path.dirname(dir)) !== norm(root)) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+      path: '',
+    };
+  }
+  let stat;
+  try {
+    stat = fs.lstatSync(dir);
+  } catch (error) {
+    stat = null;
+  }
+  if (!stat || !stat.isDirectory()) {
+    return { ok: false, message: `There is no snapshot called ${target}.`, path: '' };
+  }
+  return { ok: true, message: '', path: dir };
+}
+
+// Removes one snapshot directory from the store under the store lock. It never touches the live
+// saves. Only something that looks like a snapshot (a manifest or a timestamp name) is removed:
+// a stray folder in the store is refused rather than swept up.
+function deleteBackup({ store, name } = {}) {
+  if (!isPath(store)) return { ok: false, message: 'No save store is known.' };
+  const target = directChildName(name);
+  if (!target) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+    };
+  }
+  const root = path.resolve(store);
+  const dir = path.join(root, target);
+  if (norm(path.dirname(dir)) !== norm(root)) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+    };
+  }
+  let present = false;
+  try {
+    present = fs.lstatSync(dir).isDirectory();
+  } catch (error) {
+    present = false;
+  }
+  if (!present) return { ok: false, message: `There is no snapshot called ${target}.` };
+  const lock = lockStore(store);
+  if (!lock.ok) return { ok: false, message: lock.message };
+  try {
+    let stat;
+    try {
+      stat = fs.lstatSync(dir);
+    } catch (error) {
+      stat = null;
+    }
+    if (!stat || !stat.isDirectory()) {
+      return { ok: false, message: `There is no snapshot called ${target}.` };
+    }
+    const hasManifest = fs.existsSync(path.join(dir, MANIFEST));
+    const timestamped = /^\d{8}T\d{4,6}Z/.test(target);
+    if (!hasManifest && !timestamped) {
+      return {
+        ok: false,
+        message: `${target} does not look like a save snapshot — nothing was deleted.`,
+      };
+    }
+    const counted = totals(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+    const label = isSafetyCopy(target) ? `the safety copy ${target}` : `the snapshot ${target}`;
+    const line = `Deleted ${label} (${counted.files} files, ${counted.bytes} bytes).`;
+    return { ok: true, message: `${lock.message}${line}` };
+  } catch (error) {
+    return { ok: false, message: `Could not delete ${target} (${error.message}).` };
+  } finally {
+    releaseLock(lock.lock);
+  }
+}
+
+// Rewrites one snapshot's display name, under the store lock. Only the manifest's `title:` line
+// changes: every other line and every data file stays byte-identical. A manifest that had no
+// title line gets one right after `bytes:`.
+function renameBackup({ store, name, title } = {}) {
+  if (!isPath(store)) return { ok: false, message: 'No save store is known.', title: '' };
+  const target = directChildName(name);
+  if (!target) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+      title: '',
+    };
+  }
+  const clean = cleanTitle(title);
+  if (!clean) return { ok: false, message: 'Enter a backup name.', title: '' };
+  const root = path.resolve(store);
+  const dir = path.join(root, target);
+  if (norm(path.dirname(dir)) !== norm(root)) {
+    return {
+      ok: false,
+      message: 'That snapshot name is not a single folder inside the store — refusing.',
+      title: '',
+    };
+  }
+  let present = false;
+  try {
+    present = fs.lstatSync(dir).isDirectory();
+  } catch (error) {
+    present = false;
+  }
+  if (!present) return { ok: false, message: `There is no snapshot called ${target}.`, title: '' };
+  const lock = lockStore(store);
+  if (!lock.ok) return { ok: false, message: lock.message, title: '' };
+  try {
+    let stat;
+    try {
+      stat = fs.lstatSync(dir);
+    } catch (error) {
+      stat = null;
+    }
+    if (!stat || !stat.isDirectory()) {
+      return { ok: false, message: `There is no snapshot called ${target}.`, title: '' };
+    }
+    const manifest = path.join(dir, MANIFEST);
+    if (!fs.existsSync(manifest)) {
+      return {
+        ok: false,
+        message: `${target} does not look like a save snapshot — nothing was renamed.`,
+        title: '',
+      };
+    }
+    const check = readManifest(dir);
+    if (!check.ok) {
+      return {
+        ok: false,
+        message: `${target} is not a usable snapshot (${check.why}) — nothing was renamed.`,
+        title: '',
+      };
+    }
+    const taken = findTitleSnapshot(store, clean, target);
+    if (taken) {
+      return {
+        ok: false,
+        exists: true,
+        name: taken,
+        title: clean,
+        message: `A backup named "${clean}" already exists.`,
+      };
+    }
+    const text = fs.readFileSync(manifest, 'utf8');
+    const lines = text.split(/(?<=\n)/);
+    const fallbackEol = text.includes('\r\n') ? '\r\n' : '\n';
+    let replaced = false;
+    let bytesAt = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      const body = lines[i].replace(/\r?\n$/, '');
+      if (body.startsWith('title: ') && !replaced) {
+        lines[i] = `title: ${clean}${lines[i].slice(body.length)}`;
+        replaced = true;
+      } else if (body.startsWith('bytes: ') && bytesAt < 0) {
+        bytesAt = i;
+      }
+    }
+    if (!replaced && bytesAt >= 0) {
+      const ending = lines[bytesAt].endsWith('\r\n') ? '\r\n'
+        : lines[bytesAt].endsWith('\n') ? '\n' : fallbackEol;
+      if (!lines[bytesAt].endsWith('\n')) lines[bytesAt] += ending;
+      lines.splice(bytesAt + 1, 0, `title: ${clean}${ending}`);
+    }
+    fs.writeFileSync(manifest, lines.join(''), 'utf8');
+    const line = `Renamed the snapshot ${target} to "${clean}".`;
+    return { ok: true, message: `${lock.message}${line}`, title: clean };
+  } catch (error) {
+    return { ok: false, message: `Could not rename ${target} (${error.message}).`, title: '' };
+  } finally {
+    releaseLock(lock.lock);
+  }
 }
 
 // The container directory a name or a listed path refers to, or '' when it is not in the live
@@ -706,24 +1083,41 @@ function resolveContainer(saves, value) {
 // ---------------------------------------------------------------------------------------
 
 // The whole live tree, out of the saves folder and into the store. The title is cosmetic
-// metadata only: it names the snapshot in the manifest and is never checked against the tree.
-function backup({ saves, store, title = '', running = () => false } = {}) {
+// metadata: it names the snapshot in the manifest and is never checked against the tree, but a
+// named backup is unique in the store (case-insensitively). A duplicate title refuses without
+// writing anything unless `overwrite` is true, which replaces that snapshot in place and keeps
+// its directory name.
+function backup({ saves, store, title = '', overwrite = false, running = () => false } = {}) {
   const roots = guardRoots({ saves, store });
   if (roots) return { ok: false, message: roots, name: '' };
   const stopped = runningRefusal(running);
   if (stopped) return { ok: false, message: stopped, name: '' };
   if (flattened(saves)) return { ok: false, message: FLAT_MESSAGE, name: '' };
+  const clean = cleanTitle(title);
   const lock = lockStore(store);
   if (!lock.ok) return { ok: false, message: lock.message, name: '' };
   try {
+    const existing = findTitleSnapshot(store, clean);
+    if (existing && !overwrite) {
+      return {
+        ok: false,
+        exists: true,
+        name: existing,
+        title: clean,
+        message: `A backup named "${clean}" already exists.`,
+      };
+    }
     const made = writeSnapshot({
       store,
       source: saves,
-      title: cleanTitle(title),
+      title: clean,
+      replace: existing,
     });
     const counted = totals(path.join(store, made.name));
-    const line = `Backed up the whole saves tree as ${made.name} ` +
-      `(${counted.files} files, ${counted.bytes} bytes).`;
+    const line = existing
+      ? `Overwrote the backup ${made.name} (${counted.files} files, ${counted.bytes} bytes).`
+      : `Backed up the whole saves tree as ${made.name} ` +
+        `(${counted.files} files, ${counted.bytes} bytes).`;
     return { ok: true, message: `${lock.message}${line}`, name: made.name };
   } catch (error) {
     return { ok: false, message: `Could not back up the saves tree (${error.message}).`, name: '' };
@@ -881,12 +1275,16 @@ module.exports = {
   backups,
   cleanTitle,
   containerKind,
+  deleteBackup,
+  isSafetyCopy,
   liveSaves,
   manifestText,
   readHeader,
   readManifest,
   readTitle,
+  renameBackup,
   restore,
+  snapshotFolder,
   verifySnapshot,
   writeManifest,
 };

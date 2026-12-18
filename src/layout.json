@@ -41,7 +41,8 @@
             {
               "key": "LARP_RESOLUTION",
               "label": "Output resolution",
-              "note": "The size the game is shown at: window, back buffers and every target sized from it. The console mode decides what the title renders; the upscaler sits between the two. 4K and the ultrawide sizes need a card with the video memory for them.",
+              "note": "The size the game is shown at",
+              "info": "The size the game is shown at: window, back buffers and every target sized from it. The console mode decides what the title renders; the upscaler sits between the two. 4K and the ultrawide sizes need a card with the video memory for them.",
               "default": "1920x1080",
               "choices": [
                 { "value": "1920x1080", "text": "1080p" },
@@ -71,7 +72,8 @@
             {
               "key": "LARP_DISPLAY_MODE",
               "label": "Display",
-              "note": "Fullscreen is a borderless window that fills the screen. The engine queues the same borderless mode for fullscreen and exclusive, so those are not offered separately. Windowed is a window you can move.",
+              "note": "Borderless fullscreen or a movable window",
+              "info": "Fullscreen is a borderless window that fills the screen. The engine queues the same borderless mode for fullscreen and exclusive, so those are not offered separately. Windowed is a window you can move.",
               "default": "borderless",
               "choices": [
                 { "value": "borderless", "text": "Fullscreen (borderless)" },
@@ -81,7 +83,8 @@
             {
               "key": "LARP_UPSCALER",
               "label": "Upscaler",
-              "note": "What upscales the picture. Off is the title's own, which draws at two thirds of the output size.",
+              "note": "What upscales the picture",
+              "info": "What upscales the picture. Off is the title's own, which draws at two thirds of the output size.",
               "default": "dlss",
               "choices": [
                 { "value": "off", "text": "off (the title's own)" },
@@ -97,7 +100,8 @@
             {
               "key": "LARP_UPSCALER_SCALE",
               "label": "Upscaler scale",
-              "note": "The render size as a part of the output, each side: native 100%, ultra quality 77%, quality 67%, balanced 58%, performance 50%, ultra performance 33%.",
+              "note": "Render size as a share of the output",
+              "info": "The render size as a part of the output, each side: native 100%, ultra quality 77%, quality 67%, balanced 58%, performance 50%, ultra performance 33%.",
               "default": "quality",
               "choices": [
                 { "value": "native", "text": "native (anti-aliasing only)" },
@@ -114,7 +118,8 @@
               "key": "upscaler_accel",
               "when": { "key": "LARP_UPSCALER", "equals": "dlss" },
               "label": "Accelerated upscaler",
-              "note": "Faster kernels for the upscaler itself: the same render size and the same picture, at a lower upscaling cost. It adds no pictures between the title's frames and it does not change the resolution — Frame generation and the resolution rows are what do that. RTX 20 or 30 series with driver R580 or newer; elsewhere it does nothing. Installed into zx\\ when Play starts, removed when this is off.",
+              "note": "Faster kernels for the upscaler",
+              "info": "Faster kernels for the upscaler itself: the same render size and the same picture, at a lower upscaling cost. It adds no pictures between the title's frames and it does not change the resolution — Frame generation and the resolution rows are what do that. RTX 20 or 30 series with driver R580 or newer; elsewhere it does nothing. Installed into zx\\ when Play starts, removed when this is off.",
               "default": "off",
               "choices": [
                 { "value": "off", "text": "off (the title's own)" },
@@ -129,7 +134,8 @@
             {
               "key": "LARP_FRAME_GENERATION",
               "label": "Frame generation",
-              "note": "Pictures generated between the title's frames: 2x is one generated picture to each title frame, 6x is five. Smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
+              "note": "Pictures generated between the title's frames",
+              "info": "Pictures generated between the title's frames: 2x is one generated picture to each title frame, 6x is five. Smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
               "default": "off",
               "choices": [
                 { "value": "off", "text": "off" },
@@ -143,7 +149,8 @@
             {
               "key": "LARP_FRAME_GENERATOR",
               "label": "Frame generator",
-              "note": "What makes the pictures between the title's frames. DLSS needs an RTX 40 or newer; FSR needs AMD's frame-generation runtime installed; MVFG is the layer's own and always available; DittoSR uses its dittosr.ini.",
+              "note": "What makes the pictures between frames",
+              "info": "What makes the pictures between the title's frames. DLSS needs an RTX 40 or newer; FSR needs AMD's frame-generation runtime installed; MVFG is the layer's own and always available; DittoSR uses its dittosr.ini.",
               "default": "mvfg",
               "choices": [
                 { "value": "dlss", "text": "DLSS (RTX 40 or newer)" },
@@ -165,7 +172,8 @@
             {
               "key": "LARP_FRAME_RATE",
               "label": "Frame rate",
-              "note": "The rate the title aims for. The engine offers no uncapped choice here: 30, 40 or 60.",
+              "note": "The rate the title aims for: 30, 40 or 60",
+              "info": "The rate the title aims for. The engine offers no uncapped choice here: 30, 40 or 60.",
               "default": "30",
               "choices": [
                 { "value": "30", "text": "30" },
@@ -176,7 +184,8 @@
             {
               "key": "LARP_SHARPENING",
               "label": "Sharpness",
-              "note": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS. Off is the bench launchers' value.",
+              "note": "Sharpening after upscale, 0 to 1",
+              "info": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS. Off is the bench launchers' value.",
               "default": "0",
               "choices": [
                 { "value": "0", "text": "0 (off)" },
@@ -195,7 +204,8 @@
             {
               "key": "LARP_REPLACE_STREAMS",
               "label": "Button prompts",
-              "note": "Serves the enhanced keyboard-and-gamepad glyphs, input_icons_kbm.gfx in the victory folder, over the game's own prompt art. Off leaves the game's own icons.",
+              "note": "Enhanced glyphs over the game's own prompt art",
+              "info": "Serves the enhanced keyboard-and-gamepad glyphs, input_icons_kbm.gfx in the victory folder, over the game's own prompt art. Off leaves the game's own icons.",
               "default": "on",
               "choices": [
                 { "value": "on", "text": "On (enhanced glyphs)" },

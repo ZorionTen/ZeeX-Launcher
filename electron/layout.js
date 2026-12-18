@@ -123,6 +123,9 @@ function readRow(raw, notes, seenKeys) {
     type,
     tooltip: text(source.tooltip) || '',
     note: text(source.note) || '',
+    // The long explanation behind the note line: optional, and empty on rows that never had one,
+    // so those rows draw exactly as before.
+    info: text(source.info) || '',
     default: text(source.default) == null ? '' : text(source.default),
     when: source.when == null ? null : readWhen(source.when, key, notes),
     variants: [],
@@ -279,6 +282,7 @@ function consoleRow(control) {
     key: control.key,
     label: control.title,
     note: '',
+    info: '',
     default: control.default,
     when: null,
     variants: [],

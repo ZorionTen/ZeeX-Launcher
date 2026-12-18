@@ -86,14 +86,14 @@ the page opens — never during the window's first paint — and draws two cards
   one **Backup**, which prompts for a name (prefilled with the latest active save's title and
   local saved date-time, editable, non-empty) and copies the **whole saves tree** into the store.
 - **Backed up saves** — one row per snapshot in the store, showing its title (or `(untitled)`
-  for a snapshot with no `title:` line), timestamp, file count, size and scope. Legacy
-  per-container snapshots from the previous build are marked `single save — older launcher` and
-  stay restorable. **Restore** opens a warning that names the backup, the active saves being
-  replaced and the `<name>-prerestore` safety copy in the store, with **Cancel** / **Replace all
-  saves** (Enter on Cancel, Escape cancels); an invalid snapshot is listed with its reason and has
-  no Restore.
+  for a snapshot with no `title:` line), number of saves in the snapshot, the highest save
+  completion (`max <P>%`, omitted when none), file count, size and timestamp. Legacy
+  per-container snapshots from the previous build are listed the same way and stay restorable.
+  **Restore** opens a warning that names the backup, the active saves being replaced and the
+  `<name>-prerestore` safety copy in the store, with **Cancel** / **Replace all saves** (Enter on
+  Cancel, Escape cancels); an invalid snapshot is listed with its reason and has no Restore.
 
-**Restore** replaces the whole saves root with a whole-tree snapshot (the shell tool's own or a
+**Restore** replaces the saves root with a snapshot of the full tree (the shell tool's own or a
 launcher backup); a legacy single-container snapshot still goes back in place in the container it
 came from, and one whose container is no longer in the live tree is refused. Before anything is
 replaced, the live copy is snapshotted first (`<name>-prerestore`), so a restore can itself be
