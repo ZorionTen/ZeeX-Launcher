@@ -15,11 +15,6 @@
 const path = require('node:path');
 const { DUMP_DIR } = require('./config');
 
-// The prompt atlas, a 1080p sheet served over the game's own at the stream offset the layer reads
-// at start (crates/larp-hle/src/modules/dstorage.rs).
-const ATLAS_STREAM = 'data.rpf@293433344';
-const ATLAS_FILE = path.join('victory', 'input_icons_kbm.gfx');
-
 // NVIDIA's models: the folder the SDK download put them in.
 const DLSS_FOLDER = path.join('victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64');
 
@@ -46,12 +41,9 @@ function inVictory(name, env) {
   return path.join(localAppData(env), name);
 }
 
-// The rows that are not a plain `key=value`: the console is a command-line switch, and these two
-// name a file. Everything else is handed over as its stored value.
+// The rows that are not a plain `key=value`: the console is a command-line switch, and this one
+// names a folder. Everything else is handed over as its stored value.
 function envValue(key, value, gameDir, env) {
-  if (key === 'LARP_REPLACE_STREAMS') {
-    return value === 'on' ? `${ATLAS_STREAM}=${inVictory(ATLAS_FILE, env)}` : null;
-  }
   if (key === 'LARP_SHADER_SAVE') {
     return value === 'on' ? path.join(gameDir, DUMP_DIR) : null;
   }
@@ -68,11 +60,18 @@ function engineEnv(values, { gameDir, env = process.env } = {}) {
   child.LARP_NO_CONSOLE = '1';
   child.LARP_SHADER_REPLACE = path.join(gameDir, 'shader-replace');
   child.LARP_DLSS_PATH = inVictory(DLSS_FOLDER, env);
+  // Derived engine data (shaders, pipelines, dstorage) lives beside the game, not in
+  // %LOCALAPPDATA% on the system drive. The game folder is where the cache belongs.
+  child.LARP_CACHE_DIR = path.join(gameDir, 'cache');
   for (const [key, value] of Object.entries(values || {})) {
     if (!key.startsWith('LARP_')) continue; // the console is a switch, not a variable
+    // Custom prompt art is retired: stock Xbox prompts only, never a replaced atlas.
+    if (key === 'LARP_REPLACE_STREAMS' || key === 'LARP_PROMPTS') continue;
     const text = envValue(key, String(value), gameDir, env);
     if (text != null) child[key] = expandEnv(text, env);
   }
+  // Stock prompts, whatever a stored panel value or the caller's environment says.
+  child.LARP_PROMPTS = 'xbox';
   // The Diagnostics box also turns the counts on: without the filter the checks log their errors
   // but not the numbers. A LARP_LOG the player set by hand — a row, or the launcher's own
   // environment — is theirs, so only add this when neither holds one.
@@ -87,8 +86,6 @@ function consoleProfile(values) {
 }
 
 module.exports = {
-  ATLAS_FILE,
-  ATLAS_STREAM,
   DIAGNOSTIC_LOG,
   DLSS_FOLDER,
   consoleProfile,

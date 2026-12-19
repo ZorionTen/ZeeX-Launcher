@@ -145,8 +145,10 @@ test('the child environment is the panel: each row reaches its LARP_ variable', 
   assert.equal(spec.env.LARP_FRAME_GENERATION, '3x');
   assert.equal(spec.env.LARP_FRAME_RATE, '40');
   assert.equal(spec.env.LARP_SHARPENING, '0.75');
-  assert.equal(spec.env.LARP_REPLACE_STREAMS,
-    `data.rpf@293433344=${path.join('C:\\L', 'victory', 'input_icons_kbm.gfx')}`);
+  // Custom prompts are off: even a stored LARP_REPLACE_STREAMS row is dropped, stock prompts set.
+  assert.equal(Object.prototype.hasOwnProperty.call(spec.env, 'LARP_REPLACE_STREAMS'), false);
+  assert.equal(spec.env.LARP_PROMPTS, 'xbox');
+  assert.equal(spec.env.LARP_CACHE_DIR, path.join(GAME_DIR, 'cache'));
   assert.equal(spec.env.LARP_SHADER_REPLACE, path.join(GAME_DIR, 'shader-replace'));
   assert.equal(spec.env.PATH, 'C:\\Windows');
 });

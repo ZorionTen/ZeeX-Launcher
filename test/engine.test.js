@@ -16,6 +16,9 @@ test('the fixed environment: console freed, replacement shaders, NVIDIA models, 
   assert.equal(env.LARP_SHADER_REPLACE, path.join(GAME_DIR, 'shader-replace'));
   assert.equal(env.LARP_DLSS_PATH,
     path.join(LOCAL, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64'));
+  // Derived engine data stays beside the game; prompts are always the stock Xbox set.
+  assert.equal(env.LARP_CACHE_DIR, path.join(GAME_DIR, 'cache'));
+  assert.equal(env.LARP_PROMPTS, 'xbox');
   // The Darner-era crash blacklist is gone: no pipeline is skipped by the launcher.
   assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_SKIP_PIPELINES'), false);
   // The rest of the launcher's environment is handed on unchanged.
@@ -53,7 +56,6 @@ test('the picture rows become the variables the engine reads', () => {
     LARP_FRAME_GENERATOR: 'mvfg',
     LARP_FRAME_RATE: '60',
     LARP_SHARPENING: '0',
-    LARP_REPLACE_STREAMS: 'off',
   }, { gameDir: GAME_DIR, env: BASE_ENV });
   assert.equal(env.LARP_RESOLUTION, '1920x1080');
   assert.equal(env.LARP_DISPLAY_MODE, 'borderless');
@@ -70,15 +72,13 @@ test('the picture rows become the variables the engine reads', () => {
   assert.equal(windowed.LARP_DISPLAY_MODE, 'windowed');
 });
 
-test('the prompt atlas is the stream line, and off leaves it out entirely', () => {
-  const on = engine.engineEnv({ LARP_REPLACE_STREAMS: 'on' },
-    { gameDir: GAME_DIR, env: BASE_ENV });
-  assert.equal(on.LARP_REPLACE_STREAMS,
-    `data.rpf@293433344=${path.join(LOCAL, 'victory', 'input_icons_kbm.gfx')}`);
-
-  const off = engine.engineEnv({ LARP_REPLACE_STREAMS: 'off' },
-    { gameDir: GAME_DIR, env: BASE_ENV });
-  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_REPLACE_STREAMS'), false);
+test('prompts are stock Xbox, and a stored or inherited atlas/prompt row is ignored', () => {
+  const env = engine.engineEnv(
+    { LARP_REPLACE_STREAMS: 'on', LARP_PROMPTS: 'keys' },
+    { gameDir: GAME_DIR, env: { ...BASE_ENV, LARP_PROMPTS: 'ps', LARP_REPLACE_STREAMS: 'stale' } },
+  );
+  assert.equal(env.LARP_PROMPTS, 'xbox');
+  assert.equal(Object.prototype.hasOwnProperty.call(env, 'LARP_REPLACE_STREAMS'), false);
 });
 
 test('the shader dump is a folder beside the game; off leaves it out', () => {

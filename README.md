@@ -32,9 +32,10 @@ folders are its own and are never moved or written by the launcher:
 | `%LOCALAPPDATA%\darner\launcher.json` | launcher | Game folder, window bounds, the panel's rows, update record, custom command, toggles. |
 | `%LOCALAPPDATA%\darner\game-dir.txt` | launcher | The chosen game folder, shared with other tools. |
 | `%LOCALAPPDATA%\darner\gh-token.txt` | launcher | Optional GitHub token for the engine release check. |
-| `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`) and the prompt atlas (`input_icons_kbm.gfx`). |
+| `%LOCALAPPDATA%\victory\` | engine | NVIDIA models (`nvidia-sdk\Streamline\bin\x64`). |
 | `%LOCALAPPDATA%\victory\save-safe\` | launcher + `zx-save-safe.sh` | The save store: snapshots of the live saves, `manifest.txt` per snapshot, and the shared `.lock`. |
 | `%LOCALAPPDATA%\larp\` | engine | Its own data, saves, settings and logs. |
+| `<game>\cache\` | engine | Derived cache: shaders, pipelines, images and the dstorage store (`LARP_CACHE_DIR` points here, keeping it on the game's drive). |
 | `%LOCALAPPDATA%\larp\logs\launcher-play.log` | launcher | The engine's stdout and stderr from the last Play, truncated at each launch, with the launcher's own first line (time, command, build, game folder). The log it replaces is kept as `launcher-play-previous.log`. |
 | `<game>\zx\` | engine | `ZX.exe` and the staged updates. |
 
@@ -138,6 +139,8 @@ environment removed first. Always set:
 | `LARP_NO_CONSOLE` | `1` | The engine closes the console window a detached start gives it before it makes any window of its own. |
 | `LARP_SHADER_REPLACE` | `<game>\shader-replace` | Mandatory: the engine refuses to start without a replacement shaders folder. |
 | `LARP_DLSS_PATH` | `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` | Where larp loads the NVIDIA models from. |
+| `LARP_CACHE_DIR` | `<game>\cache` | Where larp keeps derived data (shaders, pipelines, dstorage), beside the game instead of the system drive. |
+| `LARP_PROMPTS` | `xbox` | Stock Xbox button prompts; the custom prompt hook and atlas are off. |
 
 And from the rows (General):
 
@@ -151,7 +154,6 @@ And from the rows (General):
 | `LARP_FRAME_GENERATOR` | `dlss`, `fsr`, `mvfg`, `ditto` | The panel's default is `mvfg`, the layer's own: DLSS needs an RTX 40 or newer, FSR needs AMD's frame-generation runtime, DittoSR needs its ini. |
 | `LARP_FRAME_RATE` | `30`, `40`, `60` | The engine has no "none" choice in its menu; leaving it unset is the only uncapped state, and the panel always pins one. |
 | `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off, and is the panel's default (the bench launchers' value). |
-| `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Left unset/off by default, so with `LARP_PROMPTS=auto` (the engine's default) prompts follow the last device used. On draws the enhanced keyboard-and-gamepad atlas, whose tiles do not switch. |
 
 A **component** row is the one exception: it sets no variable. **Play** installs or removes its
 files beside the engine instead — the list lives in `electron/component.js`, the receipt it writes
@@ -216,7 +218,6 @@ The player's page is General:
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
 | Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
 | Accelerated upscaler | — (component) | Faster upscaler kernels at the same render size, installed into `zx\` at Play and removed when off. Off is the default; RTX 20 or 30 series with driver R580 or newer, elsewhere it does nothing. |
-| Button prompts | `LARP_REPLACE_STREAMS` | Dynamic (default, unset): the engine's live switching follows the last device used (keyboard/mouse or controller). On: the enhanced keyboard-and-gamepad atlas, whose tiles do not switch. |
 
 A choice that may break on a typical card carries a small amber **EXPERIMENTAL** badge, and the
 badge's tooltip says why: 4K and the two ultrawides (video memory), FSR as the upscaler and FSR
@@ -237,7 +238,7 @@ Developer mode adds Advanced, with the diagnostics that have a reader in this tr
 
 Rows of the old Darner panel that were replaced: the DLSS mode and its fixed internal heights
 (now the engine computes the render size from the upscaler and scale), the output resolution,
-frame generation, frame rate, sharpness, and button prompts.
+frame generation, frame rate, and sharpness.
 
 Rows that were dropped: texture detail, texture memory share, wait-for-missing-pipelines (and
 the held-frame limit it wrote), the shader optimiser mask, pre-render ahead, fullscreen, mouse and

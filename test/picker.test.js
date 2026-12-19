@@ -54,7 +54,7 @@ test('only the marked choices of the shipped layout carry a badge', () => {
     ['LARP_RESOLUTION', 'LARP_UPSCALER', 'upscaler_accel', 'LARP_FRAME_GENERATOR']);
   // The frame-rate, scale, sharpening, display, prompt and diagnostics rows are all plain.
   for (const key of ['LARP_FRAME_RATE', 'LARP_UPSCALER_SCALE', 'LARP_SHARPENING',
-    'LARP_DISPLAY_MODE', 'LARP_REPLACE_STREAMS', 'LARP_SHOWS', 'LARP_LOG']) {
+    'LARP_DISPLAY_MODE', 'LARP_SHOWS', 'LARP_LOG']) {
     assert.equal(hasExperimentalChoice(row(pages, key)), false, `${key} carries no badge`);
   }
   // DLSS is not marked: its label already says "RTX 40 or newer".

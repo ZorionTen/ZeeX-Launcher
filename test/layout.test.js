@@ -35,7 +35,7 @@ test('the Save manager leads the sidebar as its own group, with no rows', () => 
   assert.equal(plain.pages[0].saves, false);
 });
 
-test('General is the player page: console, picture rows and the prompt atlas', () => {
+test('General is the player page: console and picture rows', () => {
   const parsed = layout.loadLayout(SHIPPED);
   const general = parsed.pages[1];
   assert.equal(general.console.key, 'console');
@@ -52,20 +52,12 @@ test('General is the player page: console, picture rows and the prompt atlas', (
     'LARP_FRAME_GENERATOR',
     'LARP_FRAME_RATE',
     'LARP_SHARPENING',
-    'LARP_REPLACE_STREAMS',
   ]);
 });
 
-test('button prompts default to the live dynamic mode; On is the static enhanced atlas', () => {
+test('there is no button-prompts row: prompts are stock and not a panel setting', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_REPLACE_STREAMS');
-  assert.equal(row.default, 'off');
-  assert.deepEqual(row.choices.map((choice) => choice.value), ['off', 'on']);
-  assert.match(row.choices[0].text, /Dynamic/i);
-  assert.match(row.choices[0].text, /keyboard|pad/);
-  assert.match(row.choices[1].text, /enhanced/i);
-  assert.match(row.choices[1].text, /one tile|both devices/i);
-  assert.match(`${row.note} ${row.info}`, /last device used/);
+  assert.equal(layout.allRows(parsed.pages).some((item) => item.key === 'LARP_REPLACE_STREAMS'), false);
 });
 
 test('the accelerated upscaler is a component row: off by default, its on choice marked', () => {
@@ -324,7 +316,6 @@ test('every General row has a one-line note and keeps its full paragraph in info
     LARP_FRAME_GENERATOR: 'dittosr.ini',
     LARP_FRAME_RATE: '30, 40 or 60',
     LARP_SHARPENING: 'NVIDIA Image Scaling',
-    LARP_REPLACE_STREAMS: 'input_icons_kbm.gfx',
   };
   for (const row of rows) {
     if (row.key === 'console') continue;
