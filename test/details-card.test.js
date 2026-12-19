@@ -12,6 +12,7 @@ const {
   engineDetails,
   formatBytes,
   formatLocal,
+  formatStampLocal,
   launcherDetails,
 } = require('../src/details-card.mjs');
 
@@ -201,4 +202,30 @@ test('a launcher re-check updates the card through the same key, without a relau
   });
   assert.notEqual(detailsKey(payload('', 'idle')), detailsKey(payload('v1.0.15', 'idle')));
   assert.notEqual(detailsKey(payload('', 'idle')), detailsKey(payload('', 'checking')));
+});
+
+test('a snapshot UTC stamp is shown in local time, identical to the active save formatter', () => {
+  const epochSeconds = Date.UTC(2026, 11, 14, 14, 43) / 1000;
+  // What formatUnixTime(epochSeconds) prints: local YYYY-MM-DD HH:MM from the epoch, no suffix.
+  const at = new Date(epochSeconds * 1000);
+  const pad = (part) => String(part).padStart(2, '0');
+  const activeDisplay = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
+    `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  // formatUnixTime now delegates to formatLocal(seconds * 1000), so both agree by construction.
+  assert.equal(formatLocal(epochSeconds * 1000), activeDisplay);
+  assert.equal(formatStampLocal('20261214T1443Z'), activeDisplay);
+  assert.doesNotMatch(formatStampLocal('20261214T1443Z'), /Z/);
+  // Away from UTC the stamp must not print the raw UTC digits the old formatter showed.
+  if (at.getTimezoneOffset() !== 0) {
+    assert.notEqual(formatStampLocal('20261214T1443Z'), '2026-12-14 14:43');
+  }
+  // The old raw stamp was `2026-12-14 14:43Z`; the new display never carries the Z.
+  assert.notEqual(formatStampLocal('20261214T1443Z'), '2026-12-14 14:43Z');
+});
+
+test('a malformed or missing snapshot stamp falls back (null), never Invalid Date', () => {
+  for (const bad of ['', null, undefined, 'not-a-stamp', '20261214T1443', '20261345T9999Z',
+    '20260230T1200Z', '20261214T2460Z', '2026-12-14T14:43Z']) {
+    assert.equal(formatStampLocal(bad), null, `stamp ${JSON.stringify(bad)}`);
+  }
 });

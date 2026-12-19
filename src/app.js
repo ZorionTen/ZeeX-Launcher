@@ -6,7 +6,13 @@
 import { hasUnsavedChanges } from './dirty.mjs';
 import { navMeta } from './nav-meta.mjs';
 import { engineUpdateRow } from './engine-update.mjs';
-import { detailsKey, engineDetails, launcherDetails } from './details-card.mjs';
+import {
+  detailsKey,
+  engineDetails,
+  formatLocal,
+  formatStampLocal,
+  launcherDetails,
+} from './details-card.mjs';
 import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
 import { activeSaveContainers, defaultBackupTitle, latestActiveSave } from './save-list.mjs';
 
@@ -1258,27 +1264,11 @@ function formatBytes(bytes) {
   return `${value} B`;
 }
 
-// A snapshot's `created` is the store's own UTC stamp (YYYYMMDDTHHMMZ); a live save's time is an
-// ISO string from its directory.
-function formatTime(value) {
-  if (!value) return '';
-  const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(value);
-  if (stamp) return `${stamp[1]}-${stamp[2]}-${stamp[3]} ${stamp[4]}:${stamp[5]}Z`;
-  const at = new Date(value);
-  if (Number.isNaN(at.getTime())) return value;
-  const pad = (part) => String(part).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
-    `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
-
 // A save header's saved time: Unix seconds, shown in local time to the minute. No value is
-// shown as a dash by the caller rather than guessed from the directory.
+// shown as a dash by the caller rather than guessed from the directory. Snapshot `created`
+// stamps go through formatStampLocal, which ends in this same local format.
 function formatUnixTime(seconds) {
-  const at = new Date(seconds * 1000);
-  if (Number.isNaN(at.getTime())) return '';
-  const pad = (part) => String(part).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
-    `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return formatLocal(seconds * 1000) || '';
 }
 
 function savesMeta(text, error = false) {
@@ -1400,7 +1390,7 @@ function renderSavesLists() {
     metaParts.push(
       `${snapshot.files} files`,
       formatBytes(snapshot.bytes),
-      formatTime(snapshot.created),
+      formatStampLocal(snapshot.created) || snapshot.name,
     );
     const meta = metaParts.join(' · ');
     const buttons = [];
@@ -1514,7 +1504,7 @@ function replacementSummary() {
 // the restore replaced.
 async function restoreSnapshot(snapshot) {
   const title = snapshot.title || '(untitled)';
-  const when = formatTime(snapshot.created) || snapshot.name;
+  const when = formatStampLocal(snapshot.created) || snapshot.name;
   const legacy = snapshot.scope !== 'tree';
   const lead = legacy
     ? `This restores the older single-save backup "${title}" (${when}); only its save container ` +
@@ -1540,7 +1530,7 @@ async function restoreSnapshot(snapshot) {
 // A pre-restore copy is a snapshot the launcher made itself, and the confirm says so.
 async function deleteSnapshot(snapshot) {
   const title = snapshot.title || '(untitled)';
-  const when = formatTime(snapshot.created) || snapshot.name;
+  const when = formatStampLocal(snapshot.created) || snapshot.name;
   const safety = snapshot.name.includes('-prerestore');
   const kind = safety ? 'safety copy' : 'backup';
   const body =

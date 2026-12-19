@@ -22,6 +22,22 @@ export function formatLocal(value) {
     `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
+// A save store's `created` stamp (UTC `YYYYMMDDTHHMMZ`) as the same local `YYYY-MM-DD HH:MM` a
+// live save shows, so the two rows can be read side by side. A malformed stamp is null: the
+// caller falls back to the snapshot name rather than printing an invented time.
+export function formatStampLocal(value) {
+  const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(String(value == null ? '' : value).trim());
+  if (!stamp) return null;
+  const [year, month, day, hour, minute] = stamp.slice(1).map(Number);
+  const epoch = Date.UTC(year, month - 1, day, hour, minute);
+  const at = new Date(epoch);
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 ||
+      at.getUTCDate() !== day || at.getUTCHours() !== hour || at.getUTCMinutes() !== minute) {
+    return null;
+  }
+  return formatLocal(epoch);
+}
+
 // A byte count as a short human size. The exact byte count stays in the row's tooltip.
 export function formatBytes(bytes) {
   const size = Number(bytes);
