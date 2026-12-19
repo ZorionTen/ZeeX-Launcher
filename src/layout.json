@@ -204,12 +204,12 @@
             {
               "key": "LARP_REPLACE_STREAMS",
               "label": "Button prompts",
-              "note": "Enhanced glyphs over the game's own prompt art",
-              "info": "Serves the enhanced keyboard-and-gamepad glyphs, input_icons_kbm.gfx in the victory folder, over the game's own prompt art. Off leaves the game's own icons.",
-              "default": "on",
+              "note": "Dynamic prompts by last device used; On serves the static enhanced atlas",
+              "info": "Dynamic (the default) follows the last device used, keyboard/mouse or controller, and redraws every prompt through the game's own glyphs, including prompts already on screen. On instead serves the enhanced keyboard-and-gamepad atlas, input_icons_kbm.gfx in the victory folder, whose tiles show both devices and do not switch.",
+              "default": "off",
               "choices": [
-                { "value": "on", "text": "On (enhanced glyphs)" },
-                { "value": "off", "text": "Off (the game's own)" }
+                { "value": "off", "text": "Dynamic (follows the last device used: keyboard or pad)" },
+                { "value": "on", "text": "On (enhanced glyphs, both devices on one tile)" }
               ]
             }
           ]

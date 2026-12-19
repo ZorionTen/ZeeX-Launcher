@@ -56,6 +56,18 @@ test('General is the player page: console, picture rows and the prompt atlas', (
   ]);
 });
 
+test('button prompts default to the live dynamic mode; On is the static enhanced atlas', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_REPLACE_STREAMS');
+  assert.equal(row.default, 'off');
+  assert.deepEqual(row.choices.map((choice) => choice.value), ['off', 'on']);
+  assert.match(row.choices[0].text, /Dynamic/i);
+  assert.match(row.choices[0].text, /keyboard|pad/);
+  assert.match(row.choices[1].text, /enhanced/i);
+  assert.match(row.choices[1].text, /one tile|both devices/i);
+  assert.match(`${row.note} ${row.info}`, /last device used/);
+});
+
 test('the accelerated upscaler is a component row: off by default, its on choice marked', () => {
   const parsed = layout.loadLayout(SHIPPED);
   const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'upscaler_accel');

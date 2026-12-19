@@ -151,7 +151,7 @@ And from the rows (General):
 | `LARP_FRAME_GENERATOR` | `dlss`, `fsr`, `mvfg`, `ditto` | The panel's default is `mvfg`, the layer's own: DLSS needs an RTX 40 or newer, FSR needs AMD's frame-generation runtime, DittoSR needs its ini. |
 | `LARP_FRAME_RATE` | `30`, `40`, `60` | The engine has no "none" choice in its menu; leaving it unset is the only uncapped state, and the panel always pins one. |
 | `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off, and is the panel's default (the bench launchers' value). |
-| `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Set only while the prompt atlas row is On. |
+| `LARP_REPLACE_STREAMS` | `data.rpf@293433344=%LOCALAPPDATA%\victory\input_icons_kbm.gfx` | Left unset/off by default, so with `LARP_PROMPTS=auto` (the engine's default) prompts follow the last device used. On draws the enhanced keyboard-and-gamepad atlas, whose tiles do not switch. |
 
 A **component** row is the one exception: it sets no variable. **Play** installs or removes its
 files beside the engine instead — the list lives in `electron/component.js`, the receipt it writes
@@ -216,7 +216,7 @@ The player's page is General:
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
 | Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
 | Accelerated upscaler | — (component) | Faster upscaler kernels at the same render size, installed into `zx\` at Play and removed when off. Off is the default; RTX 20 or 30 series with driver R580 or newer, elsewhere it does nothing. |
-| Button prompts | `LARP_REPLACE_STREAMS` | The enhanced keyboard-and-gamepad atlas, or the game's own icons. |
+| Button prompts | `LARP_REPLACE_STREAMS` | Dynamic (default, unset): the engine's live switching follows the last device used (keyboard/mouse or controller). On: the enhanced keyboard-and-gamepad atlas, whose tiles do not switch. |
 
 A choice that may break on a typical card carries a small amber **EXPERIMENTAL** badge, and the
 badge's tooltip says why: 4K and the two ultrawides (video memory), FSR as the upscaler and FSR
@@ -237,7 +237,7 @@ Developer mode adds Advanced, with the diagnostics that have a reader in this tr
 
 Rows of the old Darner panel that were replaced: the DLSS mode and its fixed internal heights
 (now the engine computes the render size from the upscaler and scale), the output resolution,
-frame generation, frame rate, sharpness, and the prompt atlas.
+frame generation, frame rate, sharpness, and button prompts.
 
 Rows that were dropped: texture detail, texture memory share, wait-for-missing-pipelines (and
 the held-frame limit it wrote), the shader optimiser mask, pre-render ahead, fullscreen, mouse and
