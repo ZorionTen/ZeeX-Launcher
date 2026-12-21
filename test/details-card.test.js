@@ -12,7 +12,10 @@ const {
   engineDetails,
   formatBytes,
   formatLocal,
+  formatLocalSeconds,
   formatStampLocal,
+  formatStampWhen,
+  formatWhen,
   launcherDetails,
 } = require('../src/details-card.mjs');
 
@@ -221,6 +224,31 @@ test('a snapshot UTC stamp is shown in local time, identical to the active save 
   }
   // The old raw stamp was `2026-12-14 14:43Z`; the new display never carries the Z.
   assert.notEqual(formatStampLocal('20261214T1443Z'), '2026-12-14 14:43Z');
+});
+
+test('save rows show relative time, Yesterday with seconds, 2 days, then exact local time', () => {
+  const now = new Date(2026, 11, 21, 21, 30, 45);
+  const at = (y, m, d, h, min, s) => new Date(y, m - 1, d, h, min, s).getTime();
+  assert.equal(formatWhen(at(2026, 12, 21, 21, 30, 45), now), 'Just now');
+  assert.equal(formatWhen(at(2026, 12, 21, 21, 30, 44), now), 'Just now');
+  assert.equal(formatWhen(at(2026, 12, 21, 21, 29, 45), now), '1 minute ago');
+  assert.equal(formatWhen(at(2026, 12, 21, 20, 25, 45), now), '1 hour and 5 minutes ago');
+  assert.equal(formatWhen(at(2026, 12, 21, 0, 7, 0), now), '21 hours and 23 minutes ago');
+  assert.equal(formatWhen(at(2026, 12, 20, 21, 30, 45), now), 'Yesterday at 21:30:45');
+  assert.equal(formatWhen(at(2026, 12, 20, 9, 5, 6), now), 'Yesterday at 09:05:06');
+  assert.equal(formatWhen(at(2026, 12, 19, 23, 59, 59), now), '2 days ago');
+  assert.equal(formatWhen(at(2026, 12, 18, 9, 5, 6), now), '2026-12-18 09:05:06');
+  assert.equal(formatWhen('not a date', now), null);
+  assert.equal(formatLocalSeconds(at(2026, 12, 21, 9, 5, 6)), '2026-12-21 09:05:06');
+});
+
+test('snapshot UTC stamps use the same relative save-row wording', () => {
+  const at = Date.UTC(2026, 11, 21, 15, 30);
+  const now = new Date(at + (2 * 3600 + 5 * 60) * 1000);
+  assert.equal(formatStampWhen('20261221T1530Z', now), '2 hours and 5 minutes ago');
+  const late = new Date(at + 5 * 86400 * 1000);
+  assert.equal(formatStampWhen('20261221T1530Z', late), formatLocalSeconds(at));
+  assert.equal(formatStampWhen('not-a-stamp', now), null);
 });
 
 test('a malformed or missing snapshot stamp falls back (null), never Invalid Date', () => {

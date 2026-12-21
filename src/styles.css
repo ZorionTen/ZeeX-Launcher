@@ -8,6 +8,7 @@
   --input-border: #1b3a52;
   --accent: #22b8ff;
   --accent-deep: #0e6fa8;
+  --accent-pink: #ff2d95;
   --text: #e8f2fa;
   --muted: #8aa0b6;
   --active: #10283c;
@@ -644,9 +645,16 @@ body.maximized .frame {
 }
 
 .save-lead {
-  color: var(--accent);
+  color: var(--accent-pink);
   font-weight: 600;
   margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Relative/exact save time and max completion: the GTA pink second accent inside the meta line. */
+.saves-meta .save-accent {
+  color: var(--accent-pink);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 

@@ -81,14 +81,18 @@ the page opens — never during the window's first paint — and draws two cards
 - **Active saves** — one row per save container the game is writing
   (`%LOCALAPPDATA%\larp\data\<title id>\saves\<xuid>\<config>\<container>~<hash>\v<N>`): the title
   from the container's `ASAV` header, slot name and slot number, newest version, completion %,
-  saved time (the header's `0x020` Unix time, never the directory mtime) and size. Only manual
+  saved time (the header's `0x020` Unix time, never the directory mtime) and size. Saved time is
+  relative while recent — `N minutes ago`, `N hours and M minutes ago`, `Yesterday at HH:MM:SS`,
+  `2 days ago` — and exact local `YYYY-MM-DD HH:MM:SS` after that. Date-time and completion figures
+  use the second accent colour (GTA pink). Only manual
   saves and the autosave (`SARC*`) are listed; the title's `Player` and settings containers stay
   in the tree and in any snapshot, but are not saves. Rows have no buttons: the card header has
   one **Backup**, which prompts for a name (prefilled with the latest active save's title and
   local saved date-time, editable, non-empty) and copies the **whole saves tree** into the store.
 - **Backed up saves** — one row per snapshot in the store, showing its title (or `(untitled)`
   for a snapshot with no `title:` line), number of saves in the snapshot, the highest save
-  completion (`max <P>%`, omitted when none), file count, size and timestamp. Legacy
+  completion (`max <P>%`, omitted when none), file count, size and timestamp (the same relative
+  save-row wording as active saves). Legacy
   per-container snapshots from the previous build are listed the same way and stay restorable.
   **Restore** opens a warning that names the backup, the active saves being replaced and the
   `<name>-prerestore` safety copy in the store, with **Cancel** / **Replace all saves** (Enter on
@@ -293,8 +297,8 @@ release the self-update check found (reported even when it is the same build), a
 install date: the NSIS installer and the portable record none, and the tooltip says so rather than
 guessing from a file time. Each card has its own **Check again** — the same engine check and the
 same self-update check the startup already runs, never a second implementation — disabled and
-reading `Checking…` while that check is in flight. Dates are local `YYYY-MM-DD HH:MM`, never
-relative wording.
+reading `Checking…` while that check is in flight. Card dates are local `YYYY-MM-DD HH:MM`, not
+relative wording (the Save manager rows use the relative save-row form above).
 
 **One-time step:** a launcher older than 1.0.4 has no self-updater. Install a 1.0.4-or-newer
 setup by hand once; from then on the card keeps it current. Each release must publish

@@ -22,10 +22,7 @@ export function formatLocal(value) {
     `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
-// A save store's `created` stamp (UTC `YYYYMMDDTHHMMZ`) as the same local `YYYY-MM-DD HH:MM` a
-// live save shows, so the two rows can be read side by side. A malformed stamp is null: the
-// caller falls back to the snapshot name rather than printing an invented time.
-export function formatStampLocal(value) {
+function parseStamp(value) {
   const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/.exec(String(value == null ? '' : value).trim());
   if (!stamp) return null;
   const [year, month, day, hour, minute] = stamp.slice(1).map(Number);
@@ -35,7 +32,68 @@ export function formatStampLocal(value) {
       at.getUTCDate() !== day || at.getUTCHours() !== hour || at.getUTCMinutes() !== minute) {
     return null;
   }
-  return formatLocal(epoch);
+  return epoch;
+}
+
+// A save store's `created` stamp (UTC `YYYYMMDDTHHMMZ`) as the same local `YYYY-MM-DD HH:MM` a
+// live save shows, so the two rows can be read side by side. A malformed stamp is null: the
+// caller falls back to the snapshot name rather than printing an invented time.
+export function formatStampLocal(value) {
+  const epoch = parseStamp(value);
+  return epoch == null ? null : formatLocal(epoch);
+}
+
+// Local `YYYY-MM-DD HH:MM:SS`: the exact date-time a relative save row falls back to, and the
+// tooltip of a relative label.
+export function formatLocalSeconds(value) {
+  const time = typeof value === 'number' ? value : Date.parse(String(value == null ? '' : value));
+  if (!Number.isFinite(time)) return null;
+  const at = new Date(time);
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
+    `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
+}
+
+// Save-row timestamps: relative while recent, exact once old.
+//   under a minute  Just now
+//   under an hour   N minutes ago
+//   under a day     N hours and M minutes ago
+//   yesterday       Yesterday at HH:MM:SS (local)
+//   two days ago    2 days ago
+//   older           exact local YYYY-MM-DD HH:MM:SS
+// Invalid input is null; a future stamp beyond a minute is printed exactly rather than inventing
+// a relative time.
+export function formatWhen(value, now = Date.now()) {
+  const time = typeof value === 'number' ? value : Date.parse(String(value == null ? '' : value));
+  if (!Number.isFinite(time)) return null;
+  const nowValue = now instanceof Date ? now.getTime() : Number(now);
+  const ref = Number.isFinite(nowValue) ? nowValue : Date.now();
+  const diff = ref - time;
+  const exact = formatLocalSeconds(time);
+  if (diff >= -60000 && diff < 60000) return 'Just now';
+  if (diff < 0) return exact;
+  if (diff < 3600000) {
+    const minutes = Math.floor(diff / 60000);
+    return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  }
+  if (diff < 86400000) {
+    const hours = Math.floor(diff / 3600000);
+    const minutes = Math.floor((diff % 3600000) / 60000);
+    return `${hours} hour${hours === 1 ? '' : 's'} and ` +
+      `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  }
+  const at = new Date(time);
+  const today = new Date(ref);
+  const dayNumber = (date) => Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  const days = dayNumber(today) - dayNumber(at);
+  if (days === 1) return `Yesterday at ${exact.slice(11)}`;
+  if (days === 2) return '2 days ago';
+  return exact;
+}
+
+// A snapshot's UTC `created` stamp run through the same relative/exact save-row wording.
+export function formatStampWhen(value, now = Date.now()) {
+  const epoch = parseStamp(value);
+  return epoch == null ? null : formatWhen(epoch, now);
 }
 
 // A byte count as a short human size. The exact byte count stays in the row's tooltip.

@@ -9,8 +9,10 @@ import { engineUpdateRow } from './engine-update.mjs';
 import {
   detailsKey,
   engineDetails,
-  formatLocal,
+  formatLocalSeconds,
   formatStampLocal,
+  formatStampWhen,
+  formatWhen,
   launcherDetails,
 } from './details-card.mjs';
 import { experimentalBadge, hasExperimentalChoice } from './picker.mjs';
@@ -1264,17 +1266,41 @@ function formatBytes(bytes) {
   return `${value} B`;
 }
 
-// A save header's saved time: Unix seconds, shown in local time to the minute. No value is
-// shown as a dash by the caller rather than guessed from the directory. Snapshot `created`
-// stamps go through formatStampLocal, which ends in this same local format.
-function formatUnixTime(seconds) {
-  return formatLocal(seconds * 1000) || '';
+// A save header's saved time: Unix seconds, shown relative while recent and exactly once old.
+// No value is shown as a dash by the caller rather than guessed from the directory. Snapshot
+// `created` stamps go through formatStampWhen, which ends in the same wording.
+function formatUnixTime(seconds, now = Date.now()) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  return formatWhen(seconds * 1000, now) || '';
 }
 
-function savesMeta(text, error = false) {
+// Join meta segments with the middle dot; a segment is a string or a span { text, className,
+// title } (used for the pink date-time and completion figures).
+function joinMeta(parts) {
+  const out = [];
+  for (const part of parts) {
+    if (part == null) continue;
+    if (out.length > 0) out.push(' · ');
+    out.push(part);
+  }
+  return out;
+}
+
+function savesMeta(parts, error = false) {
   const note = document.createElement('div');
   note.className = error ? 'row-note saves-meta error' : 'row-note saves-meta';
-  note.textContent = text;
+  const segments = Array.isArray(parts) ? parts : [parts];
+  for (const segment of segments) {
+    if (typeof segment === 'string') {
+      note.appendChild(document.createTextNode(segment));
+      continue;
+    }
+    const span = document.createElement('span');
+    span.className = segment.className || '';
+    span.textContent = segment.text;
+    if (segment.title) span.title = segment.title;
+    note.appendChild(span);
+  }
   return note;
 }
 
@@ -1355,6 +1381,7 @@ function renderSavesLists() {
     return;
   }
 
+  const now = Date.now();
   const containers = activeSaveContainers(savesView.containers);
   if (containers.length === 0) {
     savesView.active.appendChild(savesMeta('There are no saves in the live tree yet.'));
@@ -1363,14 +1390,22 @@ function renderSavesLists() {
     const completion = Number.isFinite(container.completion)
       ? `${Math.round(container.completion * 10) / 10}%`
       : '—';
-    const savedAt = Number.isFinite(container.savedAt) && container.savedAt > 0
-      ? formatUnixTime(container.savedAt)
+    const savedAt = formatUnixTime(container.savedAt, now);
+    const savedAtPart = savedAt
+      ? {
+          text: savedAt,
+          className: 'save-accent',
+          title: formatLocalSeconds(container.savedAt * 1000) || savedAt,
+        }
       : '—';
     const slotNumber = Number.isFinite(container.slotNumber)
       ? `slot ${container.slotNumber}`
       : 'slot —';
-    const meta = `${container.slotName || container.name} · ${slotNumber} · v${container.version} · ` +
-      `${savedAt} · ${formatBytes(container.bytes)}`;
+    const meta = joinMeta([
+      `${container.slotName || container.name} · ${slotNumber} · v${container.version}`,
+      savedAtPart,
+      formatBytes(container.bytes),
+    ]);
     savesView.active.appendChild(savesRow({
       lead: completion,
       title: container.title || container.name,
@@ -1383,16 +1418,24 @@ function renderSavesLists() {
   }
   for (const snapshot of savesView.snapshots) {
     const count = Number.isFinite(snapshot.saves) ? snapshot.saves : 0;
+    const when = formatStampWhen(snapshot.created, now);
+    const whenPart = when
+      ? {
+          text: when,
+          className: 'save-accent',
+          title: formatStampLocal(snapshot.created) || snapshot.name,
+        }
+      : (formatStampLocal(snapshot.created) || snapshot.name);
     const metaParts = [`${count} ${count === 1 ? 'save' : 'saves'}`];
     if (Number.isFinite(snapshot.maxCompletion)) {
-      metaParts.push(`max ${Math.round(snapshot.maxCompletion * 10) / 10}%`);
+      metaParts.push({
+        text: `max ${Math.round(snapshot.maxCompletion * 10) / 10}%`,
+        className: 'save-accent',
+      });
     }
-    metaParts.push(
-      `${snapshot.files} files`,
-      formatBytes(snapshot.bytes),
-      formatStampLocal(snapshot.created) || snapshot.name,
-    );
-    const meta = metaParts.join(' · ');
+    metaParts.push(`${snapshot.files} files`, formatBytes(snapshot.bytes), whenPart);
+    const meta = joinMeta(metaParts);
+    if (!snapshot.valid) meta.push(` — ${snapshot.why}`);
     const buttons = [];
     const name = snapshot.title || '(untitled)';
     // An invalid snapshot is listed with its reason and cannot be restored.
@@ -1404,7 +1447,7 @@ function renderSavesLists() {
     ]);
     savesView.kept.appendChild(savesRow({
       title: name,
-      meta: snapshot.valid ? meta : `${meta} — ${snapshot.why}`,
+      meta,
       error: !snapshot.valid,
       buttons,
       menu: rowMenu,
