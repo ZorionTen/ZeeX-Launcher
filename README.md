@@ -144,7 +144,7 @@ environment removed first. Always set:
 | `LARP_SHADER_REPLACE` | `<game>\shader-replace` | Mandatory: the engine refuses to start without a replacement shaders folder. |
 | `LARP_DLSS_PATH` | `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` | Where larp loads the NVIDIA models from. |
 | `LARP_CACHE_DIR` | `<game>\cache` | Where larp keeps derived data (shaders, pipelines, dstorage), beside the game instead of the system drive. |
-| `LARP_PROMPTS` | `xbox` | Stock Xbox button prompts; the custom prompt hook and atlas are off. |
+| `LARP_PROMPTS` | `auto` | Dynamic button prompts following the last device used (keyboard/mouse or pad); the custom prompt atlas is off. |
 
 And from the rows (General):
 

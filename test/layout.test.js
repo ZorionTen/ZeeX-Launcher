@@ -55,7 +55,7 @@ test('General is the player page: console and picture rows', () => {
   ]);
 });
 
-test('there is no button-prompts row: prompts are stock and not a panel setting', () => {
+test('there is no button-prompts row: prompts follow the last device and are not a panel setting', () => {
   const parsed = layout.loadLayout(SHIPPED);
   assert.equal(layout.allRows(parsed.pages).some((item) => item.key === 'LARP_REPLACE_STREAMS'), false);
 });

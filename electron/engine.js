@@ -65,13 +65,14 @@ function engineEnv(values, { gameDir, env = process.env } = {}) {
   child.LARP_CACHE_DIR = path.join(gameDir, 'cache');
   for (const [key, value] of Object.entries(values || {})) {
     if (!key.startsWith('LARP_')) continue; // the console is a switch, not a variable
-    // Custom prompt art is retired: stock Xbox prompts only, never a replaced atlas.
+    // Custom prompt art is retired, and prompts are not a panel setting: never a replaced atlas.
     if (key === 'LARP_REPLACE_STREAMS' || key === 'LARP_PROMPTS') continue;
     const text = envValue(key, String(value), gameDir, env);
     if (text != null) child[key] = expandEnv(text, env);
   }
-  // Stock prompts, whatever a stored panel value or the caller's environment says.
-  child.LARP_PROMPTS = 'xbox';
+  // Dynamic prompts (keyboard/mouse or pad, following the last device used), whatever a
+  // stored panel value or the caller's environment says.
+  child.LARP_PROMPTS = 'auto';
   // The Diagnostics box also turns the counts on: without the filter the checks log their errors
   // but not the numbers. A LARP_LOG the player set by hand — a row, or the launcher's own
   // environment — is theirs, so only add this when neither holds one.
