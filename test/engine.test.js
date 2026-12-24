@@ -127,6 +127,26 @@ test('the Diagnostics checkbox: the default is off, and only 1 reaches the engin
   assert.equal(Object.prototype.hasOwnProperty.call(inherited, 'LARP_SHOWS'), false);
 });
 
+test('the Safe mode checkbox: off by default, only 1 reaches the engine, and no inherited leak', () => {
+  const rows = require('../electron/layout').loadLayout(
+    path.join(__dirname, '..', 'src', 'layout.json'),
+  );
+  const safe = require('../electron/layout').allRows(rows.pages)
+    .find((row) => row.key === 'LARP_SAFE_MODE');
+  assert.equal(safe.default, '');
+  const off = engine.engineEnv({ LARP_SAFE_MODE: safe.default }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'LARP_SAFE_MODE'), false);
+
+  const on = engine.engineEnv({ LARP_SAFE_MODE: '1' }, { gameDir: GAME_DIR, env: BASE_ENV });
+  assert.equal(on.LARP_SAFE_MODE, '1');
+
+  const inherited = engine.engineEnv({ LARP_SAFE_MODE: '' }, {
+    gameDir: GAME_DIR,
+    env: { ...BASE_ENV, LARP_SAFE_MODE: '1' },
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(inherited, 'LARP_SAFE_MODE'), false);
+});
+
 test('the Diagnostics checkbox also sets the engine log filter, and off leaves it out', () => {
   const filter = 'larp_gpu::descriptor=debug,larp_gpu::finals=debug,larp_gpu::mips=debug,info';
 

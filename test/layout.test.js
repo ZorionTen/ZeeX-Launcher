@@ -52,6 +52,7 @@ test('General is the player page: console and picture rows', () => {
     'LARP_FRAME_GENERATOR',
     'LARP_FRAME_RATE',
     'LARP_SHARPENING',
+    'LARP_SAFE_MODE',
   ]);
 });
 
@@ -119,6 +120,20 @@ test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says
   assert.match(row.tooltip, /streamed-texture/);
   assert.match(row.tooltip, /Slower; for support/);
   assert.match(row.tooltip, /log filter/);
+});
+
+test('the Safe mode checkbox is a toggle: off by default, on is 1, and it says what it does', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_SAFE_MODE');
+  assert.equal(row.type, 'toggle');
+  assert.equal(row.label, 'Safe mode');
+  assert.equal(row.default, '');
+  assert.deepEqual(row.choices.map((choice) => choice.value), ['', '1']);
+  assert.match(row.tooltip, /no mods/);
+  assert.match(row.tooltip, /frame generation off/);
+  assert.match(row.tooltip, /windowed/);
+  assert.match(row.tooltip, /safe pipeline cache/);
+  assert.match(row.tooltip, /turn it off for normal play/);
 });
 
 test('a toggle row needs a distinct on value, or it is dropped and named', () => {
@@ -316,6 +331,7 @@ test('every General row has a one-line note and keeps its full paragraph in info
     LARP_FRAME_GENERATOR: 'dittosr.ini',
     LARP_FRAME_RATE: '30, 40 or 60',
     LARP_SHARPENING: 'NVIDIA Image Scaling',
+    LARP_SAFE_MODE: 'no mods',
   };
   for (const row of rows) {
     if (row.key === 'console') continue;

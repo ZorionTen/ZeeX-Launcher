@@ -197,6 +197,22 @@
               ]
             }
           ]
+        },
+        {
+          "title": "Startup",
+          "hint": "Applied when Play starts the game; turn Safe mode off for normal play.",
+          "rows": [
+            {
+              "key": "LARP_SAFE_MODE",
+              "type": "toggle",
+              "label": "Safe mode",
+              "note": "Starts the game with optional pieces off; turn off for normal play",
+              "info": "Starts the game with no mods, frame generation off, windowed, and a separate safe pipeline cache, with conservative budgets. Applied at the next Play; turn it off for normal play.",
+              "tooltip": "Starts the game with no mods, MFG Unlocker off, frame generation off, windowed, a separate safe pipeline cache and conservative budgets. Applied at the next Play; turn it off for normal play.",
+              "default": "",
+              "on": "1"
+            }
+          ]
         }
       ]
     },
