@@ -15,8 +15,10 @@ test('the shipped layout parses with nothing dropped', () => {
   assert.equal(parsed.error, null);
   assert.deepEqual(parsed.notes, []);
   assert.deepEqual(parsed.pages.map((page) => page.title),
-    ['Save manager', 'General', 'Advanced']);
-  assert.equal(parsed.pages[2].dev, true);
+    ['Save manager', 'Graphics', 'Advanced', 'Dev']);
+  assert.equal(parsed.pages[3].dev, true);
+  assert.equal(parsed.pages[1].dev, false);
+  assert.equal(parsed.pages[2].dev, false);
 });
 
 test('the Save manager leads the sidebar as its own group, with no rows', () => {
@@ -29,22 +31,40 @@ test('the Save manager leads the sidebar as its own group, with no rows', () => 
   // Every other page is settings, which is what the separator is drawn from.
   assert.equal(parsed.pages[1].group, 'settings');
   assert.equal(parsed.pages[2].group, 'settings');
+  assert.equal(parsed.pages[3].group, 'settings');
   // A page that names no group is a settings page, so older layouts are unchanged.
   const plain = layout.parseLayout(JSON.stringify({ pages: [{ title: 'X' }] }));
   assert.equal(plain.pages[0].group, 'settings');
   assert.equal(plain.pages[0].saves, false);
 });
 
-test('General is the player page: console and picture rows', () => {
+test('Graphics is the picture page: console, picture and effects rows', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const general = parsed.pages[1];
-  assert.equal(general.console.key, 'console');
-  assert.equal(general.console.default, 'series-s');
-  assert.deepEqual(general.console.options.map((option) => option.value), ['series-s', 'series-x']);
-  assert.deepEqual(keys([general]), [
+  const graphics = parsed.pages[1];
+  assert.equal(graphics.title, 'Graphics');
+  assert.equal(graphics.console.key, 'console');
+  assert.equal(graphics.console.default, 'series-s');
+  assert.deepEqual(graphics.console.options.map((option) => option.value), ['series-s', 'series-x']);
+  assert.deepEqual(keys([graphics]), [
     'console',
     'LARP_RESOLUTION',
     'LARP_DISPLAY_MODE',
+    'LARP_DOF',
+    'LARP_HEAT_HAZE',
+    'LARP_VIGNETTE',
+    'LARP_COLOR_FILTER',
+  ]);
+  assert.deepEqual(graphics.sections.map((section) => section.title), ['Picture', 'Effects']);
+  assert.equal(graphics.sections[1].hint, 'Optional picture effects; each is applied at the next Play.');
+});
+
+test('Advanced is the upscaling and startup page', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const advanced = parsed.pages[2];
+  assert.equal(advanced.title, 'Advanced');
+  assert.equal(advanced.subtitle, 'Upscaling, frame generation, timing and startup settings.');
+  assert.deepEqual(advanced.sections.map((section) => section.title), ['Picture', 'Startup']);
+  assert.deepEqual(keys([advanced]), [
     'LARP_UPSCALER',
     'LARP_UPSCALER_SCALE',
     'upscaler_accel',
@@ -63,7 +83,7 @@ test('there is no button-prompts row: prompts follow the last device and are not
 
 test('the accelerated upscaler is a component row: off by default, its on choice marked', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'upscaler_accel');
+  const row = layout.allRows([parsed.pages[2]]).find((item) => item.key === 'upscaler_accel');
   assert.equal(row.type, 'component');
   assert.equal(row.component, 'upscaler');
   assert.equal(row.label, 'Accelerated upscaler');
@@ -74,7 +94,7 @@ test('the accelerated upscaler is a component row: off by default, its on choice
   assert.ok(on.experimentalWhy.length > 0);
   assert.equal(row.choices.find((choice) => choice.value === 'off').experimental, undefined);
   // It sits directly after the scale row it accelerates.
-  const keysInOrder = keys([parsed.pages[1]]);
+  const keysInOrder = keys([parsed.pages[2]]);
   assert.equal(keysInOrder.indexOf('upscaler_accel'), keysInOrder.indexOf('LARP_UPSCALER_SCALE') + 1);
   // No upstream project is named anywhere the player can read it.
   const shown = [row.label, row.note, row.info, ...row.choices.map((choice) => `${choice.text} ${choice.experimentalWhy || ''}`)];
@@ -97,9 +117,11 @@ test('a component row without a component id is dropped and named', () => {
   assert.match(parsed.notes.join(' '), /component row upscaler_accel has no component id/);
 });
 
-test('Advanced is diagnostics only', () => {
+test('Dev is diagnostics only', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  assert.deepEqual(keys([parsed.pages[2]]), [
+  assert.equal(parsed.pages[3].title, 'Dev');
+  assert.equal(parsed.pages[3].subtitle, 'Diagnostics for support.');
+  assert.deepEqual(keys([parsed.pages[3]]), [
     'LARP_LOG',
     'LARP_PERF_OVERLAY',
     'LARP_SHADER_SAVE',
@@ -112,7 +134,7 @@ test('Advanced is diagnostics only', () => {
 
 test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says what it does', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[2]]).find((item) => item.key === 'LARP_SHOWS');
+  const row = layout.allRows([parsed.pages[3]]).find((item) => item.key === 'LARP_SHOWS');
   assert.equal(row.type, 'toggle');
   assert.equal(row.label, 'Diagnostics');
   assert.equal(row.default, '');
@@ -124,7 +146,7 @@ test('the Diagnostics checkbox is a toggle: off by default, on is 1, and it says
 
 test('the Safe mode checkbox is a toggle: off by default, on is 1, and it says what it does', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const row = layout.allRows([parsed.pages[1]]).find((item) => item.key === 'LARP_SAFE_MODE');
+  const row = layout.allRows([parsed.pages[2]]).find((item) => item.key === 'LARP_SAFE_MODE');
   assert.equal(row.type, 'toggle');
   assert.equal(row.label, 'Safe mode');
   assert.equal(row.default, '');
@@ -191,8 +213,8 @@ test('the display row defaults to borderless and offers only the two distinct mo
 
 test('the console mode describes the render profile the title picks, not an output size', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const general = parsed.pages[1];
-  const [s, x] = general.console.options;
+  const graphics = parsed.pages[1];
+  const [s, x] = graphics.console.options;
   assert.equal(s.label, 'Series S');
   assert.equal(s.detail,
     'Lighter scene: lower render size, lighter density and effects. ' +
@@ -202,11 +224,11 @@ test('the console mode describes the render profile the title picks, not an outp
     'Stock level of detail: higher render size, heavier effects, and ~10 GB of title memory. ' +
     'Pairs with 1440p; on a 12 GB card it leaves little headroom.');
   // The old wording read as an output size, which made the Output resolution row look redundant.
-  for (const option of general.console.options) assert.doesNotMatch(option.detail, /picture/);
+  for (const option of graphics.console.options) assert.doesNotMatch(option.detail, /picture/);
   // One line each, saying the same thing, without repeating "1080p picture".
-  assert.equal(general.subtitles['series-s'], 'The lighter render profile, matched to a 1080p output.');
-  assert.equal(general.subtitles['series-x'], 'The stock render profile, matched to a 1440p output.');
-  for (const line of Object.values(general.subtitles)) assert.doesNotMatch(line, /picture/);
+  assert.equal(graphics.subtitles['series-s'], 'The lighter render profile, matched to a 1080p output.');
+  assert.equal(graphics.subtitles['series-x'], 'The stock render profile, matched to a 1440p output.');
+  for (const line of Object.values(graphics.subtitles)) assert.doesNotMatch(line, /picture/);
 });
 
 test('the output resolution note says what it is and where the console mode and upscaler sit', () => {
@@ -318,12 +340,16 @@ test("a row info is carried through with note's text normalisation, and absent i
   assert.equal(layout.isRowVisible(b, { LARP_A: '1' }), true);
 });
 
-test('every General row has a one-line note and keeps its full paragraph in info', () => {
+test('every Graphics and Advanced row has a one-line note and keeps its full paragraph in info', () => {
   const parsed = layout.loadLayout(SHIPPED);
-  const rows = layout.allRows([parsed.pages[1]]);
+  const rows = layout.allRows([parsed.pages[1], parsed.pages[2]]);
   const phrases = {
     LARP_RESOLUTION: '4K and the ultrawide sizes need a card with the video memory',
     LARP_DISPLAY_MODE: 'borderless mode for fullscreen and exclusive',
+    LARP_DOF: 'depth-of-field blur',
+    LARP_HEAT_HAZE: 'heat-haze distortion',
+    LARP_VIGNETTE: 'darkened corners',
+    LARP_COLOR_FILTER: 'warm yellow-green tint',
     LARP_UPSCALER: 'two thirds of the output size',
     LARP_UPSCALER_SCALE: 'ultra performance 33%',
     upscaler_accel: 'R580',
@@ -344,10 +370,25 @@ test('every General row has a one-line note and keeps its full paragraph in info
     assert.match(row.note, /^[^.!?]+$/, `${row.key} note is a fragment, not a full sentence`);
   }
   // Text outside the rows (console detail and the 4K warning) keeps its own wording.
-  const generalText = JSON.stringify(parsed.pages[1]);
+  const settingsText = JSON.stringify([parsed.pages[1], parsed.pages[2]]);
   for (const phrase of ['12 GB card', 'R580', 'dittosr.ini', 'NVIDIA Image Scaling']) {
-    assert.ok(generalText.includes(phrase), `General still mentions ${phrase}`);
+    assert.ok(settingsText.includes(phrase), `Graphics and Advanced still mention ${phrase}`);
   }
+});
+
+test('the Effects rows are on/off selects with the four documented defaults', () => {
+  const parsed = layout.loadLayout(SHIPPED);
+  const effects = parsed.pages[1].sections[1].rows;
+  assert.deepEqual(effects.map((row) => row.key),
+    ['LARP_DOF', 'LARP_HEAT_HAZE', 'LARP_VIGNETTE', 'LARP_COLOR_FILTER']);
+  assert.deepEqual(effects.map((row) => row.default), ['on', 'on', 'on', 'off']);
+  for (const row of effects) {
+    assert.equal(row.type, 'select');
+    assert.deepEqual(row.choices.map((choice) => [choice.value, choice.text]),
+      [['on', 'On'], ['off', 'Off']]);
+  }
+  assert.deepEqual(effects.map((row) => row.label),
+    ['Depth of field', 'Heat haze', 'Vignette', 'Color filter']);
 });
 
 test('a row with no choices is dropped', () => {

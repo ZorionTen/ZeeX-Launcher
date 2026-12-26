@@ -1148,9 +1148,9 @@ function registerIpc() {
 // ---------------------------------------------------------------------------------------
 // Screenshots (--shots): one PNG per page, then quit. Never launches the game.
 // The sandbox home decides what is shot: with no game folder the run writes first-run.png (the
-// game-executable modal); with developer mode off it writes player-general.png (and general-s.png
-// or general-x.png, per the console profile that home stores) plus launcher.png; with it on,
-// dev-advanced.png. It also writes sidebar-version.png, sidebar-update.png and
+// game-executable modal); with developer mode off it writes save-manager.png, graphics-s.png or
+// graphics-x.png (per the console profile that home stores), advanced.png and launcher.png; with
+// it on, it also writes dev.png. It also writes sidebar-version.png, sidebar-update.png and
 // sidebar-restart.png from the sidebar. Nothing is changed; the game is not started.
 // ---------------------------------------------------------------------------------------
 async function captureShots() {
@@ -1185,16 +1185,18 @@ async function captureShots() {
     return;
   }
 
-  // The Launcher page is the last one: Save manager, General, Advanced (developer mode only).
-  // General is index 1 now that the Save manager leads the sidebar; Save manager is 0.
+  // The Launcher page is the last one: Save manager (0), Graphics (1), Advanced (2), Dev (3, only
+  // when developer mode is on), then Launcher at visiblePages().length.
   await shoot('save-manager', 0);
   const launcherIndex = visiblePages().length;
   if (config.developer) {
-    await shoot('dev-advanced', 2);
+    await shoot(profile === 'series-s' ? 'graphics-s' : 'graphics-x', 1);
+    await shoot('advanced', 2);
+    await shoot('dev', 3);
     await shoot('dev-launcher', launcherIndex);
   } else {
-    await shoot(profile === 'series-s' ? 'general-s' : 'general-x', 1);
-    await shoot('player-general', 1);
+    await shoot(profile === 'series-s' ? 'graphics-s' : 'graphics-x', 1);
+    await shoot('advanced', 2);
     await shoot('launcher', launcherIndex);
   }
 

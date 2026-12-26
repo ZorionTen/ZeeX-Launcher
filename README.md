@@ -75,7 +75,8 @@ can be tried without saving it.
 ## Save manager
 
 The sidebar's first page is the **Save manager**, with a **SETTINGS** label and line under it
-separating it from the settings pages (General, Advanced, Launcher). It reads the live saves when
+separating it from the settings pages (Graphics, Advanced, Dev when developer mode is on, and
+Launcher). It reads the live saves when
 the page opens — never during the window's first paint — and draws two cards:
 
 - **Active saves** — one row per save container the game is writing
@@ -146,18 +147,28 @@ environment removed first. Always set:
 | `LARP_CACHE_DIR` | `<game>\cache` | Where larp keeps derived data (shaders, pipelines, dstorage), beside the game instead of the system drive. |
 | `LARP_PROMPTS` | `auto` | Dynamic button prompts following the last device used (keyboard/mouse or pad); the custom prompt atlas is off. |
 
-And from the rows (General):
+And from the rows (Graphics):
 
 | Variable | Values | Notes |
 | --- | --- | --- |
 | `LARP_RESOLUTION` | `3840x2160`, `5120x1440`, `3440x1440`, `2560x1440`, `1920x1080`, `1664x936`, `1280x720` | Output size: window, back buffers and the targets sized from it. |
 | `LARP_DISPLAY_MODE` | `borderless`, `windowed` | Borderless fullscreen (the engine queues the same mode for `fullscreen`/`exclusive`) or a movable window. Unset is windowed; the panel always sets it. |
+| `LARP_DOF` | `on`, `off` | The title's depth-of-field blur on objects outside the camera's focus. Default `on`; `off` removes the blur. Game build 1.0.2.1 only. |
+| `LARP_HEAT_HAZE` | `on`, `off` | The title's heat-haze distortion over hot air and exhaust. Default `on`; `off` removes it. Game build 1.0.2.1 only. |
+| `LARP_VIGNETTE` | `on`, `off` | The darkened corners and edges of the picture, also when aiming or moving fast. Default `on`; `off` removes them. Game build 1.0.2.1 only. |
+| `LARP_COLOR_FILTER` | `on`, `off` | Layer-side natural-light color correction to the scene (not the HUD), removing the title's warm yellow-green tint. Default `off`; `off` leaves the title's own picture untouched. |
+
+And from the rows (Advanced):
+
+| Variable | Values | Notes |
+| --- | --- | --- |
 | `LARP_UPSCALER` | `off`, `dlss`, `fsr` | The tree also accepts `dittosr`, which needs its own folder and ini; the panel does not offer it. |
 | `LARP_UPSCALER_SCALE` | `native`, `ultra quality`, `quality`, `balanced`, `performance`, `ultra performance` | The spaces are part of the accepted names. |
 | `LARP_FRAME_GENERATION` | `off`, `2x`, `3x`, `4x`, `5x`, `6x` | Needs an upscaler. `2x` is one generated picture per title frame, `6x` is five. |
 | `LARP_FRAME_GENERATOR` | `dlss`, `fsr`, `mvfg`, `ditto` | The panel's default is `mvfg`, the layer's own: DLSS needs an RTX 40 or newer, FSR needs AMD's frame-generation runtime, DittoSR needs its ini. |
 | `LARP_FRAME_RATE` | `30`, `40`, `60` | The engine has no "none" choice in its menu; leaving it unset is the only uncapped state, and the panel always pins one. |
 | `LARP_SHARPENING` | `0`…`1` (a float) | 0 is off, and is the panel's default (the bench launchers' value). |
+| `LARP_SAFE_MODE` | `1` | Checkbox, off by default: starts with no mods, frame generation off, windowed, a separate safe pipeline cache and conservative budgets. |
 
 A **component** row is the one exception: it sets no variable. **Play** installs or removes its
 files beside the engine instead — the list lives in `electron/component.js`, the receipt it writes
@@ -208,27 +219,37 @@ checks and repairs it — the player is never asked to run an admin command.
 
 ## The rows
 
-The player's page is General:
+Graphics is the picture page:
 
 | Row | Variable | What it sets |
 | --- | --- | --- |
 | Console mode | `--console` | The render profile the title picks: Series S (lighter scene, lower render size and effects; the matched partner for a 1080p output) or Series X (stock level of detail, heavier effects, ~10 GB of title memory; pairs with 1440p and leaves little headroom on a 12 GB card). |
 | Output resolution | `LARP_RESOLUTION` | 1080p, 1440p, 4K, the ultrawide sizes, 936p or 720p. |
 | Display | `LARP_DISPLAY_MODE` | Fullscreen (borderless) or windowed. `fullscreen`/`exclusive` resolve to the same borderless mode and are not offered separately. |
+| Depth of field | `LARP_DOF` | On (default) or off: the title's depth-of-field blur on objects outside the camera's focus. Game build 1.0.2.1 only. |
+| Heat haze | `LARP_HEAT_HAZE` | On (default) or off: the shimmering distortion over hot air and exhaust. Game build 1.0.2.1 only. |
+| Vignette | `LARP_VIGNETTE` | On (default) or off: the darkened corners and edges of the picture, also when aiming or moving fast. Game build 1.0.2.1 only. |
+| Color filter | `LARP_COLOR_FILTER` | Off (default) or on: a layer-side natural-light color correction to the scene (not the HUD), removing the title's warm yellow-green tint. |
+
+Advanced carries the upscaling, frame-generation, timing and startup settings:
+
+| Row | Variable | What it sets |
+| --- | --- | --- |
 | Upscaler | `LARP_UPSCALER` | The title's own (off), DLSS or FSR. |
 | Upscaler scale | `LARP_UPSCALER_SCALE` | native, ultra quality, quality, balanced, performance, ultra performance. |
+| Accelerated upscaler | — (component) | Faster upscaler kernels at the same render size, installed into `zx\` at Play and removed when off. Off is the default; RTX 20 or 30 series with driver R580 or newer, elsewhere it does nothing. |
 | Frame generation | `LARP_FRAME_GENERATION` | off, 2x–6x (one to five generated pictures per title frame). |
 | Frame generator | `LARP_FRAME_GENERATOR` | MVFG (the layer's own, default), DLSS (RTX 40 or newer), FSR (its runtime), DittoSR (its ini). |
 | Frame rate | `LARP_FRAME_RATE` | 30, 40 or 60. |
 | Sharpness | `LARP_SHARPENING` | 0 (off, the default) to 1 after the upscale. |
-| Accelerated upscaler | — (component) | Faster upscaler kernels at the same render size, installed into `zx\` at Play and removed when off. Off is the default; RTX 20 or 30 series with driver R580 or newer, elsewhere it does nothing. |
+| Safe mode | `LARP_SAFE_MODE` | Checkbox, off by default: starts the game with optional pieces off (no mods, frame generation off, windowed, separate safe pipeline cache, conservative budgets). |
 
 A choice that may break on a typical card carries a small amber **EXPERIMENTAL** badge, and the
 badge's tooltip says why: 4K and the two ultrawides (video memory), FSR as the upscaler and FSR
 or DittoSR as the frame generator (a runtime that may not be installed). The badge only ever
 labels a choice: nothing is blocked, and a row with no marked choice keeps the plain dropdown.
 
-Developer mode adds Advanced, with the diagnostics that have a reader in this tree:
+Developer mode adds **Dev**, with the diagnostics that have a reader in this tree:
 
 | Row | Variable | What it does |
 | --- | --- | --- |
@@ -311,10 +332,11 @@ The Launcher page's **STARTUP** card has a **Developer mode** switch, off by def
 `launcher.json` the moment it is flipped (no restart). It only decides what the panel shows; it
 never changes the engine's files.
 
-- **Off** the sidebar is **Save manager**, the **SETTINGS** label and line, then **General** and
-  **Launcher**, and General carries the player's rows. The custom launch command is hidden too.
-- **On** the **Advanced** page appears (the diagnostics above) with a note that it is for
-  support, and the custom launch command appears under **CUSTOM LAUNCH** on the Launcher page.
+- **Off** the sidebar is **Save manager**, the **SETTINGS** label and line, then **Graphics**,
+  **Advanced** and **Launcher**; Graphics and Advanced carry the settings rows above. The custom
+  launch command is hidden too.
+- **On** the **Dev** page appears (the diagnostics above) with a note that it is for support,
+  and the custom launch command appears under **CUSTOM LAUNCH** on the Launcher page.
 
 Rows of a hidden page are not applied: Play builds the environment from the rows on screen, so a
 diagnostic the player did not see is not injected.
@@ -340,7 +362,8 @@ panel can be adjusted without rebuilding. If no file is beside the exe, the embe
 Schema:
 
 - `pages[]` — `title`, `subtitle`, optional `subtitles` (a map from console value to subtitle),
-  optional `console`, optional `group` and `saves`, and `sections[]`.
+  optional `console`, optional `group`, `saves` and `dev` (developer-mode-only page), and
+  `sections[]`.
 - `group` — `"save"` or `"settings"` (the default). The sidebar draws the **SETTINGS** label and
   line where the group changes, so the Save manager stands alone above the settings pages.
 - `saves: true` — the page is the **Save manager**: the renderer draws its two cards (active saves

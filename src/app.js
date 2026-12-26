@@ -394,8 +394,8 @@ function renderPage() {
 function devBanner() {
   const banner = document.createElement('div');
   banner.className = 'dev-banner';
-  banner.textContent = 'Advanced is for support and diagnostics: engine tuning that is not ' +
-    'needed to play. Turn Developer mode off on the Launcher page to hide it.';
+  banner.textContent = 'Dev is for support and diagnostics: engine tuning that is not needed to play. ' +
+    'Turn Developer mode off on the Launcher page to hide it.';
   return banner;
 }
 

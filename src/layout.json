@@ -8,7 +8,7 @@
       "sections": []
     },
     {
-      "title": "General",
+      "title": "Graphics",
       "subtitle": "The picture the game is drawn at, and how it moves.",
       "group": "settings",
       "subtitles": {
@@ -45,8 +45,14 @@
               "info": "The size the game is shown at: window, back buffers and every target sized from it. The console mode decides what the title renders; the upscaler sits between the two. 4K and the ultrawide sizes need a card with the video memory for them.",
               "default": "1920x1080",
               "choices": [
-                { "value": "1920x1080", "text": "1080p" },
-                { "value": "2560x1440", "text": "1440p" },
+                {
+                  "value": "1920x1080",
+                  "text": "1080p"
+                },
+                {
+                  "value": "2560x1440",
+                  "text": "1440p"
+                },
                 {
                   "value": "3840x2160",
                   "text": "4K",
@@ -65,8 +71,14 @@
                   "experimental": true,
                   "experimentalWhy": "Super ultrawide is two 1440p panels wide, and needs more video memory than a typical card has left."
                 },
-                { "value": "1664x936", "text": "936p" },
-                { "value": "1280x720", "text": "720p" }
+                {
+                  "value": "1664x936",
+                  "text": "936p"
+                },
+                {
+                  "value": "1280x720",
+                  "text": "720p"
+                }
               ]
             },
             {
@@ -76,10 +88,103 @@
               "info": "Fullscreen is a borderless window that fills the screen. The engine queues the same borderless mode for fullscreen and exclusive, so those are not offered separately. Windowed is a window you can move.",
               "default": "borderless",
               "choices": [
-                { "value": "borderless", "text": "Fullscreen (borderless)" },
-                { "value": "windowed", "text": "Windowed" }
+                {
+                  "value": "borderless",
+                  "text": "Fullscreen (borderless)"
+                },
+                {
+                  "value": "windowed",
+                  "text": "Windowed"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Effects",
+          "hint": "Optional picture effects; each is applied at the next Play.",
+          "rows": [
+            {
+              "key": "LARP_DOF",
+              "label": "Depth of field",
+              "note": "Blurs objects outside the camera's focus",
+              "info": "The title's depth-of-field blur on objects outside the camera's focus. Off removes the blur. Game build 1.0.2.1 only.",
+              "default": "on",
+              "choices": [
+                {
+                  "value": "on",
+                  "text": "On"
+                },
+                {
+                  "value": "off",
+                  "text": "Off"
+                }
               ]
             },
+            {
+              "key": "LARP_HEAT_HAZE",
+              "label": "Heat haze",
+              "note": "The shimmering distortion of hot air",
+              "info": "The title's heat-haze distortion over hot air and exhaust. Off removes it. Game build 1.0.2.1 only.",
+              "default": "on",
+              "choices": [
+                {
+                  "value": "on",
+                  "text": "On"
+                },
+                {
+                  "value": "off",
+                  "text": "Off"
+                }
+              ]
+            },
+            {
+              "key": "LARP_VIGNETTE",
+              "label": "Vignette",
+              "note": "The darkened corners and edges of the picture",
+              "info": "The darkened corners and edges of the picture, also when aiming or moving fast. Off removes them. Game build 1.0.2.1 only.",
+              "default": "on",
+              "choices": [
+                {
+                  "value": "on",
+                  "text": "On"
+                },
+                {
+                  "value": "off",
+                  "text": "Off"
+                }
+              ]
+            },
+            {
+              "key": "LARP_COLOR_FILTER",
+              "label": "Color filter",
+              "note": "Natural-light correction that removes the warm yellow-green tint",
+              "info": "Applies a natural-light color correction to the scene (not the HUD), removing the title's warm yellow-green tint. Off leaves the title's own picture untouched.",
+              "default": "off",
+              "choices": [
+                {
+                  "value": "on",
+                  "text": "On"
+                },
+                {
+                  "value": "off",
+                  "text": "Off"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Advanced",
+      "group": "settings",
+      "subtitle": "Upscaling, frame generation, timing and startup settings.",
+      "sections": [
+        {
+          "title": "Picture",
+          "hint": "Applied when Play starts the game; the engine reads these at its own start.",
+          "rows": [
             {
               "key": "LARP_UPSCALER",
               "label": "Upscaler",
@@ -87,8 +192,14 @@
               "info": "What upscales the picture. Off is the title's own, which draws at two thirds of the output size.",
               "default": "dlss",
               "choices": [
-                { "value": "off", "text": "off (the title's own)" },
-                { "value": "dlss", "text": "DLSS" },
+                {
+                  "value": "off",
+                  "text": "off (the title's own)"
+                },
+                {
+                  "value": "dlss",
+                  "text": "DLSS"
+                },
                 {
                   "value": "fsr",
                   "text": "FSR",
@@ -104,25 +215,49 @@
               "info": "The render size as a part of the output, each side: native 100%, ultra quality 77%, quality 67%, balanced 58%, performance 50%, ultra performance 33%.",
               "default": "quality",
               "choices": [
-                { "value": "native", "text": "native (anti-aliasing only)" },
-                { "value": "ultra quality", "text": "ultra quality" },
-                { "value": "quality", "text": "quality" },
-                { "value": "balanced", "text": "balanced" },
-                { "value": "performance", "text": "performance" },
-                { "value": "ultra performance", "text": "ultra performance" }
+                {
+                  "value": "native",
+                  "text": "native (anti-aliasing only)"
+                },
+                {
+                  "value": "ultra quality",
+                  "text": "ultra quality"
+                },
+                {
+                  "value": "quality",
+                  "text": "quality"
+                },
+                {
+                  "value": "balanced",
+                  "text": "balanced"
+                },
+                {
+                  "value": "performance",
+                  "text": "performance"
+                },
+                {
+                  "value": "ultra performance",
+                  "text": "ultra performance"
+                }
               ]
             },
             {
               "type": "component",
               "component": "upscaler",
               "key": "upscaler_accel",
-              "when": { "key": "LARP_UPSCALER", "equals": "dlss" },
+              "when": {
+                "key": "LARP_UPSCALER",
+                "equals": "dlss"
+              },
               "label": "Accelerated upscaler",
               "note": "Faster kernels for the upscaler",
               "info": "Faster kernels for the upscaler itself: the same render size and the same picture, at a lower upscaling cost. It adds no pictures between the title's frames and it does not change the resolution — Frame generation and the resolution rows are what do that. RTX 20 or 30 series with driver R580 or newer; elsewhere it does nothing. Installed into zx\\ when Play starts, removed when this is off.",
               "default": "off",
               "choices": [
-                { "value": "off", "text": "off (the title's own)" },
+                {
+                  "value": "off",
+                  "text": "off (the title's own)"
+                },
                 {
                   "value": "on",
                   "text": "on (accelerated kernels)",
@@ -138,12 +273,30 @@
               "info": "Pictures generated between the title's frames: 2x is one generated picture to each title frame, 6x is five. Smoother motion, more video memory. Needs an upscaler. Off is the honest frame rate.",
               "default": "off",
               "choices": [
-                { "value": "off", "text": "off" },
-                { "value": "2x", "text": "2x" },
-                { "value": "3x", "text": "3x" },
-                { "value": "4x", "text": "4x" },
-                { "value": "5x", "text": "5x" },
-                { "value": "6x", "text": "6x" }
+                {
+                  "value": "off",
+                  "text": "off"
+                },
+                {
+                  "value": "2x",
+                  "text": "2x"
+                },
+                {
+                  "value": "3x",
+                  "text": "3x"
+                },
+                {
+                  "value": "4x",
+                  "text": "4x"
+                },
+                {
+                  "value": "5x",
+                  "text": "5x"
+                },
+                {
+                  "value": "6x",
+                  "text": "6x"
+                }
               ]
             },
             {
@@ -153,14 +306,20 @@
               "info": "What makes the pictures between the title's frames. DLSS needs an RTX 40 or newer; FSR needs AMD's frame-generation runtime installed; MVFG is the layer's own and always available; DittoSR uses its dittosr.ini.",
               "default": "mvfg",
               "choices": [
-                { "value": "dlss", "text": "DLSS (RTX 40 or newer)" },
+                {
+                  "value": "dlss",
+                  "text": "DLSS (RTX 40 or newer)"
+                },
                 {
                   "value": "fsr",
                   "text": "FSR (its runtime)",
                   "experimental": true,
                   "experimentalWhy": "AMD's frame-generation runtime has to be installed; without it no pictures are generated and the rate is the title's own."
                 },
-                { "value": "mvfg", "text": "MVFG (the layer's own)" },
+                {
+                  "value": "mvfg",
+                  "text": "MVFG (the layer's own)"
+                },
                 {
                   "value": "ditto",
                   "text": "DittoSR (its ini)",
@@ -176,9 +335,18 @@
               "info": "The rate the title aims for. The engine offers no uncapped choice here: 30, 40 or 60.",
               "default": "30",
               "choices": [
-                { "value": "30", "text": "30" },
-                { "value": "40", "text": "40" },
-                { "value": "60", "text": "60" }
+                {
+                  "value": "30",
+                  "text": "30"
+                },
+                {
+                  "value": "40",
+                  "text": "40"
+                },
+                {
+                  "value": "60",
+                  "text": "60"
+                }
               ]
             },
             {
@@ -188,12 +356,30 @@
               "info": "How hard the upscaled picture is sharpened after the upscale, 0 to 1. FSR's own under FSR, NVIDIA Image Scaling's under DLSS. Off is the bench launchers' value.",
               "default": "0",
               "choices": [
-                { "value": "0", "text": "0 (off)" },
-                { "value": "0.25", "text": "0.25" },
-                { "value": "0.5", "text": "0.5" },
-                { "value": "0.55", "text": "0.55" },
-                { "value": "0.75", "text": "0.75" },
-                { "value": "1", "text": "1" }
+                {
+                  "value": "0",
+                  "text": "0 (off)"
+                },
+                {
+                  "value": "0.25",
+                  "text": "0.25"
+                },
+                {
+                  "value": "0.5",
+                  "text": "0.5"
+                },
+                {
+                  "value": "0.55",
+                  "text": "0.55"
+                },
+                {
+                  "value": "0.75",
+                  "text": "0.75"
+                },
+                {
+                  "value": "1",
+                  "text": "1"
+                }
               ]
             }
           ]
@@ -217,7 +403,7 @@
       ]
     },
     {
-      "title": "Advanced",
+      "title": "Dev",
       "dev": true,
       "group": "settings",
       "subtitle": "Diagnostics for support.",
@@ -232,10 +418,22 @@
               "note": "The engine's log level. The default is info; debug and trace only appear in a diagnostics build.",
               "default": "",
               "choices": [
-                { "value": "", "text": "info (default)" },
-                { "value": "debug", "text": "debug" },
-                { "value": "warn", "text": "warn" },
-                { "value": "error", "text": "error" }
+                {
+                  "value": "",
+                  "text": "info (default)"
+                },
+                {
+                  "value": "debug",
+                  "text": "debug"
+                },
+                {
+                  "value": "warn",
+                  "text": "warn"
+                },
+                {
+                  "value": "error",
+                  "text": "error"
+                }
               ]
             },
             {
@@ -244,9 +442,18 @@
               "note": "The layer's own frame-time overlay, separate from the game's HUD.",
               "default": "0",
               "choices": [
-                { "value": "0", "text": "Off" },
-                { "value": "mini", "text": "Small" },
-                { "value": "1", "text": "Medium" }
+                {
+                  "value": "0",
+                  "text": "Off"
+                },
+                {
+                  "value": "mini",
+                  "text": "Small"
+                },
+                {
+                  "value": "1",
+                  "text": "Medium"
+                }
               ]
             },
             {
@@ -255,8 +462,14 @@
               "note": "Writes every shader the game uses, as it gave it and as translated, into shaders-dump beside the game.",
               "default": "off",
               "choices": [
-                { "value": "off", "text": "Off" },
-                { "value": "on", "text": "Write to <game>\\shaders-dump" }
+                {
+                  "value": "off",
+                  "text": "Off"
+                },
+                {
+                  "value": "on",
+                  "text": "Write to <game>\\shaders-dump"
+                }
               ]
             },
             {
@@ -265,8 +478,14 @@
               "note": "Turns on the D3D12 debug layer where the SDK has it. Slower, and it logs validation errors.",
               "default": "0",
               "choices": [
-                { "value": "0", "text": "Off" },
-                { "value": "1", "text": "On" }
+                {
+                  "value": "0",
+                  "text": "Off"
+                },
+                {
+                  "value": "1",
+                  "text": "On"
+                }
               ]
             },
             {
@@ -275,8 +494,14 @@
               "note": "Reports the card's time per frame by what ran, at exit.",
               "default": "0",
               "choices": [
-                { "value": "0", "text": "Off" },
-                { "value": "1", "text": "On" }
+                {
+                  "value": "0",
+                  "text": "Off"
+                },
+                {
+                  "value": "1",
+                  "text": "On"
+                }
               ]
             },
             {
@@ -285,8 +510,14 @@
               "note": "Names the objects the layer makes, so a crash report or a capture says which one failed.",
               "default": "0",
               "choices": [
-                { "value": "0", "text": "Off" },
-                { "value": "1", "text": "On" }
+                {
+                  "value": "0",
+                  "text": "Off"
+                },
+                {
+                  "value": "1",
+                  "text": "On"
+                }
               ]
             },
             {
